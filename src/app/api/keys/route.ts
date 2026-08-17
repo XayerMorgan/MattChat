@@ -6,7 +6,9 @@ import {
   getKeyStoreRelativePath,
   listKeySlotsPublic,
   upsertKey,
+  upsertKeys,
   type KeySlotId,
+  type UpsertKeyInput,
 } from "@/lib/keys";
 
 export const runtime = "nodejs";
@@ -37,24 +39,54 @@ export async function GET() {
   });
 }
 
-/** Save / update a key (server-side file; never returned in full) */
+/** Save / update a key or batch of keys */
 export async function PUT(request: Request) {
   try {
     const body = await request.json();
-    const id = body.id as KeySlotId;
-    if (!id) {
-      return NextResponse.json({ error: "id is required" }, { status: 400 });
+    const rawItems: unknown[] = Array.isArray(body)
+      ? body
+      : Array.isArray(body?.items)
+        ? body.items
+        : body?.id
+          ? [body]
+          : [];
+
+    if (rawItems.length === 0) {
+      return NextResponse.json(
+        { error: "id or items array is required" },
+        { status: 400 }
+      );
     }
 
-    const slot = upsertKey({
-      id,
-      apiKey: typeof body.apiKey === "string" ? body.apiKey : undefined,
-      clearKey: Boolean(body.clearKey),
-      baseUrl: typeof body.baseUrl === "string" ? body.baseUrl : undefined,
-      label: typeof body.label === "string" ? body.label : undefined,
-    });
+    const inputs: UpsertKeyInput[] = [];
+    for (const item of rawItems) {
+      const obj = (item || {}) as Record<string, unknown>;
+      const id = obj.id as KeySlotId;
+      if (id) {
+        inputs.push({
+          id,
+          apiKey: typeof obj.apiKey === "string" ? obj.apiKey : undefined,
+          clearKey: Boolean(obj.clearKey),
+          baseUrl: typeof obj.baseUrl === "string" ? obj.baseUrl : undefined,
+          label: typeof obj.label === "string" ? obj.label : undefined,
+        });
+      }
+    }
 
-    return NextResponse.json({ ok: true, slot });
+    if (inputs.length === 0) {
+      return NextResponse.json(
+        { error: "No valid key inputs provided" },
+        { status: 400 }
+      );
+    }
+
+    if (inputs.length === 1) {
+      const slot = upsertKey(inputs[0]);
+      return NextResponse.json({ ok: true, slot, slots: listKeySlotsPublic() });
+    }
+
+    const slots = upsertKeys(inputs);
+    return NextResponse.json({ ok: true, slots });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: message }, { status: 500 });

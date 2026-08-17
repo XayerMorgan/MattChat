@@ -27,8 +27,8 @@ if not exist .env.local if exist .env.local.example (
 )
 
 echo MattChat runs on THIS PC. Point Base URL at the shared Mac Studio LM Studio.
-echo Starting http://localhost:3010
+echo Starting http://localhost:3000
 echo Press Ctrl+C to stop.
 echo.
-call npx next dev --port 3010 --webpack
+call npx next dev --port 3000 --webpack
 pause

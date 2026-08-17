@@ -6,6 +6,7 @@
 export type PersonalityId =
   | "none"
   | "random_each"
+  | "custom"
   | "helpful"
   | "concise"
   | "socratic"
@@ -48,6 +49,13 @@ export const PERSONALITIES: Personality[] = [
     id: "random_each",
     name: "🎲 Random (each message)",
     blurb: "Pick a new personality from the roster on every send",
+    system: "",
+    meta: true,
+  },
+  {
+    id: "custom",
+    name: "✏️ Custom / Other (type your own)",
+    blurb: "Write custom persona or roleplay instructions",
     system: "",
     meta: true,
   },
@@ -194,10 +202,12 @@ export function randomPersonality(): Personality {
  * Resolve the personality system text for a send.
  * - none → empty
  * - random_each → new draw every call
+ * - custom → user-entered custom personality text
  * - else → fixed persona system text
  */
 export function resolvePersonalitySystem(
-  personalityId: string | undefined
+  personalityId: string | undefined,
+  customText?: string
 ): { id: PersonalityId; name: string; system: string } {
   if (!personalityId || personalityId === "none") {
     return { id: "none", name: "None", system: "" };
@@ -206,6 +216,17 @@ export function resolvePersonalitySystem(
     const p = randomPersonality();
     return { id: p.id, name: `Random → ${p.name}`, system: p.system };
   }
+  if (personalityId === "custom") {
+    const text = (customText || "").trim();
+    const shortLabel = text
+      ? `Custom (${text.slice(0, 20)}${text.length > 20 ? "…" : ""})`
+      : "Custom";
+    return {
+      id: "custom",
+      name: shortLabel,
+      system: text,
+    };
+  }
   const p = getPersonality(personalityId);
   return { id: p.id, name: p.name, system: p.system };
 }
@@ -213,9 +234,10 @@ export function resolvePersonalitySystem(
 /** Merge base system prompt + personality into one system message. */
 export function composeSystemPrompt(
   baseSystem: string,
-  personalityId: string | undefined
+  personalityId: string | undefined,
+  customText?: string
 ): { system: string; personalityName: string; personalityId: PersonalityId } {
-  const resolved = resolvePersonalitySystem(personalityId);
+  const resolved = resolvePersonalitySystem(personalityId, customText);
   const base = baseSystem.trim();
   const persona = resolved.system.trim();
 

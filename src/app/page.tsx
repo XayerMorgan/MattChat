@@ -54,6 +54,7 @@ import {
 } from "@/components/AttachmentPreview";
 import { CopyBox } from "@/components/CopyBox";
 import { HelpButton, HelpPanel } from "@/components/HelpPanel";
+import { AttachHelpModal } from "@/components/AttachHelpModal";
 import {
   APP_BRAND,
   APP_TAGLINE,
@@ -195,7 +196,7 @@ const defaultSource = (provider: ProviderId): SourceConfig => ({
     provider === "lmstudio"
       ? DEFAULT_LM_MODEL
       : PROVIDER_META[provider].defaultModel,
-  baseUrl: provider === "lmstudio" ? "http://127.0.0.1:1234/v1" : "",
+  baseUrl: "",
   temperature: FAST_DEFAULTS.temperature,
   enableThinking: FAST_DEFAULTS.enableThinking,
   maxTokens: FAST_DEFAULTS.maxTokens,
@@ -257,6 +258,8 @@ export default function Home() {
   /** Per-source personality (Dialectic Arena–style roster + random) */
   const [personalityA, setPersonalityA] = useState<PersonalityId>("concise");
   const [personalityB, setPersonalityB] = useState<PersonalityId>("helpful");
+  const [customPersonalityA, setCustomPersonalityA] = useState("");
+  const [customPersonalityB, setCustomPersonalityB] = useState("");
   const [runtimeA, setRuntimeA] = useState<SourceRuntime>(emptyRuntime);
   const [runtimeB, setRuntimeB] = useState<SourceRuntime>(emptyRuntime);
   const [messages, setMessages] = useState<UiMessage[]>([]);
@@ -267,9 +270,12 @@ export default function Home() {
   const [history, setHistory] = useState<AbHistoryItem[]>([]);
   const [status, setStatus] = useState("");
   const [apiConfigOpen, setApiConfigOpen] = useState(false);
+  const [configuredKeysCount, setConfiguredKeysCount] = useState<number | undefined>(undefined);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportMode, setExportMode] = useState<"export" | "clear">("export");
   const [helpOpen, setHelpOpen] = useState(false);
+  const [attachHelpOpen, setAttachHelpOpen] = useState(false);
+  const [activePort, setActivePort] = useState("3000");
   const [clientName, setClientName] = useState(DEFAULT_CLIENT_NAME);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(DEFAULT_CLIENT_NAME);
@@ -429,6 +435,8 @@ export default function Home() {
         if (parsed.systemPrompt) setSystemPrompt(parsed.systemPrompt);
         if (parsed.personalityA) setPersonalityA(parsed.personalityA);
         if (parsed.personalityB) setPersonalityB(parsed.personalityB);
+        if (typeof parsed.customPersonalityA === "string") setCustomPersonalityA(parsed.customPersonalityA);
+        if (typeof parsed.customPersonalityB === "string") setCustomPersonalityB(parsed.customPersonalityB);
         if (typeof parsed.fastMode === "boolean") setFastMode(parsed.fastMode);
         if (typeof parsed.clientName === "string" && parsed.clientName.trim()) {
           const n = parsed.clientName.trim().slice(0, 48);
@@ -460,6 +468,8 @@ export default function Home() {
         systemPrompt,
         personalityA,
         personalityB,
+        customPersonalityA,
+        customPersonalityB,
         fastMode,
         clientName,
         // Do not persist mode — Single is always default on load
@@ -473,6 +483,8 @@ export default function Home() {
     systemPrompt,
     personalityA,
     personalityB,
+    customPersonalityA,
+    customPersonalityB,
     fastMode,
     clientName,
     history,
@@ -1014,6 +1026,42 @@ export default function Home() {
     }
   }, []);
 
+  const refreshKeysCount = useCallback(async () => {
+    try {
+      const res = await fetch("/api/keys", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      const slots = (json.slots || []) as Array<{
+        id: string;
+        configured: boolean;
+        baseUrl?: string;
+      }>;
+      const configured = slots.filter((s) => s.configured).length;
+      setConfiguredKeysCount(configured);
+
+      const lmSlot = slots.find((s) => s.id === "lmstudio");
+      if (lmSlot?.baseUrl) {
+        setSourceA((s) => (s.provider === "lmstudio" && !s.baseUrl ? { ...s, baseUrl: lmSlot.baseUrl } : s));
+        setSourceB((s) => (s.provider === "lmstudio" && !s.baseUrl ? { ...s, baseUrl: lmSlot.baseUrl } : s));
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const handleKeysUpdated = useCallback(() => {
+    void refreshKeysCount();
+    void fetchModels("a");
+    if (mode === "ab") void fetchModels("b");
+  }, [refreshKeysCount, fetchModels, mode]);
+
+  useEffect(() => {
+    void refreshKeysCount();
+    if (typeof window !== "undefined" && window.location.port) {
+      setActivePort(window.location.port);
+    }
+  }, [refreshKeysCount]);
+
   // No auto model scans. LM Studio is only contacted on:
   //   1) Send → POST /api/chat (exactly once)
   //   2) User clicks Scan → POST /api/models (optional)
@@ -1219,7 +1267,7 @@ export default function Home() {
     setMessages((m) => [...m, userMsg]);
 
     if (mode === "single") {
-      const composed = composeSystemPrompt(systemPrompt, personalityA);
+      const composed = composeSystemPrompt(systemPrompt, personalityA, customPersonalityA);
       const historyForApi = buildMessagesForSource(apiContent, composed);
       const assistantId = uid();
       setMessages((m) => [
@@ -1438,8 +1486,8 @@ export default function Home() {
       return;
     }
 
-    const composedA = composeSystemPrompt(systemPrompt, personalityA);
-    const composedB = composeSystemPrompt(systemPrompt, personalityB);
+    const composedA = composeSystemPrompt(systemPrompt, personalityA, customPersonalityA);
+    const composedB = composeSystemPrompt(systemPrompt, personalityB, customPersonalityB);
     const messagesA = buildMessagesForSource(apiContent, composedA);
     const messagesB = buildMessagesForSource(apiContent, composedB);
 
@@ -1730,6 +1778,8 @@ export default function Home() {
     const runtime = which === "a" ? runtimeA : runtimeB;
     const personality = which === "a" ? personalityA : personalityB;
     const setPersonality = which === "a" ? setPersonalityA : setPersonalityB;
+    const customPersonality = which === "a" ? customPersonalityA : customPersonalityB;
+    const setCustomPersonality = which === "a" ? setCustomPersonalityA : setCustomPersonalityB;
     const showBase =
       source.provider === "lmstudio" || source.provider === "custom";
     const isLocal = isLmStudio(source.provider);
@@ -1799,7 +1849,7 @@ export default function Home() {
                     : ""
                   : PROVIDER_META[provider].defaultModel,
                 baseUrl: isLmStudio(provider)
-                  ? source.baseUrl || "http://127.0.0.1:1234/v1"
+                  ? source.baseUrl || ""
                   : provider === "custom"
                     ? source.baseUrl
                     : "",
@@ -2040,8 +2090,35 @@ export default function Home() {
             ))}
           </select>
           <div className={styles.hint}>
-            {PERSONALITIES.find((p) => p.id === personality)?.blurb}
+            {personality === "custom"
+              ? "Type any custom personality or persona instructions below"
+              : PERSONALITIES.find((p) => p.id === personality)?.blurb}
           </div>
+
+          {personality === "custom" && (
+            <div style={{ marginTop: "0.55rem" }}>
+              <label
+                htmlFor={`custom-personality-${which}`}
+                style={{
+                  fontSize: "0.74rem",
+                  fontWeight: 600,
+                  color: "var(--text-muted)",
+                  display: "block",
+                  marginBottom: "0.25rem",
+                }}
+              >
+                Custom Personality Prompt ({which.toUpperCase()})
+              </label>
+              <textarea
+                id={`custom-personality-${which}`}
+                rows={3}
+                className={styles.systemTextarea}
+                placeholder="e.g. You are a senior security auditor. Be precise, surface vulnerabilities, and provide clean code fixes."
+                value={customPersonality}
+                onChange={(e) => setCustomPersonality(e.target.value)}
+              />
+            </div>
+          )}
         </div>
 
         <div className={styles.hint}>
@@ -2115,7 +2192,13 @@ export default function Home() {
   if (!hydrated) {
     return (
       <div className={styles.boot}>
-        <div className={styles.bootDot} />
+        <img
+          src="/icon.svg"
+          alt="MattChat Logo"
+          width={64}
+          height={64}
+          className={styles.bootLogo}
+        />
         <div>Starting {DEFAULT_CLIENT_NAME}…</div>
       </div>
     );
@@ -2176,9 +2259,13 @@ export default function Home() {
             )}
             <div className={styles.officialBrand} title={`${APP_BRAND} ${appVersionLabel()}`}>
               <div className={styles.officialBrandRow}>
-                <span className={styles.officialMark} aria-hidden>
-                  M
-                </span>
+                <img
+                  src="/icon.svg"
+                  alt={APP_BRAND}
+                  width={28}
+                  height={28}
+                  className={styles.officialMarkImg}
+                />
                 <div className={styles.officialBrandText}>
                   <span className={styles.officialName}>{APP_BRAND}</span>
                   <span className={styles.officialMeta}>
@@ -2193,7 +2280,7 @@ export default function Home() {
             </div>
             <p className={styles.brandTagline}>{APP_TAGLINE}</p>
           </div>
-          <span className={styles.portPill}>:3010</span>
+          <span className={styles.portPill}>:{activePort}</span>
         </div>
         <HostStatusBar />
 
@@ -2336,6 +2423,14 @@ export default function Home() {
                 className={`${styles.liveTokens} ${
                   liveGen?.active ? styles.liveTokensActive : ""
                 }`}
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                aria-label={
+                  liveGen
+                    ? `Generation status: ${liveGen.active ? "Streaming" : "Complete"}. Speed: ${formatTokPerSec(liveGen.tokensPerSec)}. Output tokens: ${formatTokenCount(liveGen.outTokens)}.`
+                    : "Session telemetry"
+                }
                 title={
                   liveGen?.exact
                     ? "Token counts from provider usage"
@@ -2392,7 +2487,10 @@ export default function Home() {
             )}
           </div>
           <div className={styles.topActions}>
-            <ApiKeysButton onClick={() => setApiConfigOpen(true)} />
+            <ApiKeysButton
+              configuredCount={configuredKeysCount}
+              onClick={() => setApiConfigOpen(true)}
+            />
             <button
               type="button"
               className={styles.ghostBtn}
@@ -2752,6 +2850,15 @@ export default function Home() {
                 >
                   {attaching ? "Reading…" : "Attach files"}
                 </button>
+                <button
+                  type="button"
+                  className={styles.attachHelpBtn}
+                  onClick={() => setAttachHelpOpen(true)}
+                  title="Attachment guide & Vision Model info (?)"
+                  aria-label="Attachment guide and Vision Model info"
+                >
+                  ?
+                </button>
                 <span className={styles.attachHint}>
                   PDF · DOCX · text · image · audio · video
                 </span>
@@ -2769,9 +2876,19 @@ export default function Home() {
         </div>
       </main>
 
+      <AttachHelpModal
+        open={attachHelpOpen}
+        onClose={() => setAttachHelpOpen(false)}
+        onOpenFullHelp={() => setHelpOpen(true)}
+      />
+
       <KeyManager
         open={apiConfigOpen}
-        onOpenChange={setApiConfigOpen}
+        onOpenChange={(next) => {
+          setApiConfigOpen(next);
+          if (!next) handleKeysUpdated();
+        }}
+        onKeysUpdated={handleKeysUpdated}
         panelOnly
       />
       <ExportSessionModal

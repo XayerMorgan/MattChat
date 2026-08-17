@@ -236,12 +236,13 @@ export function resolveApiKey(id: KeySlotId): {
     source = "default";
   }
 
+  const fileBase = (entry.baseUrl || "").trim();
   const envBase = meta.baseUrlEnvVar
     ? (process.env[meta.baseUrlEnvVar] || "").trim()
     : "";
   const baseUrl =
+    fileBase ||
     envBase ||
-    (entry.baseUrl || "").trim() ||
     meta.defaultBaseUrl ||
     "";
 
@@ -299,9 +300,10 @@ export function upsertKey(input: UpsertKeyInput): KeySlotPublic {
   if (input.clearKey) {
     delete next.apiKey;
   } else if (typeof input.apiKey === "string" && input.apiKey.trim()) {
+    const cleanKey = input.apiKey.trim().replace(/^["']|["']$/g, "");
     // Ignore masked placeholders submitted by mistake
-    if (!input.apiKey.includes("…") && !input.apiKey.includes("...")) {
-      next.apiKey = input.apiKey.trim();
+    if (!cleanKey.includes("…") && !cleanKey.includes("...")) {
+      next.apiKey = cleanKey;
     }
   }
 
@@ -323,6 +325,42 @@ export function upsertKey(input: UpsertKeyInput): KeySlotPublic {
 
   // Return public view
   return listKeySlotsPublic().find((s) => s.id === input.id)!;
+}
+
+export function upsertKeys(inputs: UpsertKeyInput[]): KeySlotPublic[] {
+  const store = readKeyStore();
+  for (const input of inputs) {
+    getSlotMeta(input.id);
+    const prev = store.keys[input.id] || {};
+    const next: StoredKeyEntry = { ...prev };
+
+    if (input.clearKey) {
+      delete next.apiKey;
+    } else if (typeof input.apiKey === "string" && input.apiKey.trim()) {
+      const cleanKey = input.apiKey.trim().replace(/^["']|["']$/g, "");
+      if (!cleanKey.includes("…") && !cleanKey.includes("...")) {
+        next.apiKey = cleanKey;
+      }
+    }
+
+    if (typeof input.baseUrl === "string") {
+      const b = input.baseUrl.trim();
+      if (b) next.baseUrl = b.replace(/\/+$/, "");
+      else delete next.baseUrl;
+    }
+
+    if (typeof input.label === "string") {
+      const l = input.label.trim();
+      if (l) next.label = l;
+      else delete next.label;
+    }
+
+    next.updatedAt = new Date().toISOString();
+    store.keys[input.id] = next;
+  }
+  writeKeyStore(store);
+
+  return listKeySlotsPublic();
 }
 
 export function deleteKey(id: KeySlotId): void {
@@ -360,12 +398,19 @@ export async function testKeySlot(id: KeySlotId): Promise<{
 
   const url = `${baseUrl.replace(/\/+$/, "")}/models`;
   try {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+    };
+    if (id === "anthropic") {
+      headers["x-api-key"] = apiKey;
+      headers["anthropic-version"] = "2023-06-01";
+    } else {
+      headers["Authorization"] = `Bearer ${apiKey || "none"}`;
+    }
+
     const res = await fetch(url, {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${apiKey || "none"}`,
-        Accept: "application/json",
-      },
+      headers,
       signal: AbortSignal.timeout(12_000),
       cache: "no-store",
     });
@@ -406,3 +451,4 @@ export async function testKeySlot(id: KeySlotId): Promise<{
     };
   }
 }
+

@@ -40,15 +40,23 @@ type Props = {
   onOpenChange?: (open: boolean) => void;
   /** Render only the panel body (for modal). */
   panelOnly?: boolean;
+  /** Fired when keys or configuration are updated. */
+  onKeysUpdated?: () => void;
 };
 
-export function KeyManager({ open: openProp, onOpenChange, panelOnly }: Props) {
+export function KeyManager({
+  open: openProp,
+  onOpenChange,
+  panelOnly,
+  onKeysUpdated,
+}: Props) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = openProp ?? internalOpen;
   const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof v === "function" ? v(open) : v;
     onOpenChange?.(next);
     if (openProp === undefined) setInternalOpen(next);
+    if (!next) onKeysUpdated?.();
   };
 
   const [slots, setSlots] = useState<KeySlotPublic[]>([]);
@@ -71,7 +79,7 @@ export function KeyManager({ open: openProp, onOpenChange, panelOnly }: Props) {
       setDrafts((prev) => {
         const next = { ...prev };
         for (const s of list) {
-          const keepDirty = next[s.id]?.dirty && next[s.id]?.apiKey;
+          const keepDirty = Boolean(next[s.id]?.dirty);
           if (!next[s.id] || !keepDirty) {
             next[s.id] = {
               apiKey: "",
@@ -116,11 +124,19 @@ export function KeyManager({ open: openProp, onOpenChange, panelOnly }: Props) {
     }));
   };
 
+  const handleInputKeyDown = (e: React.KeyboardEvent, id: string) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void save(id);
+    }
+  };
+
   const save = async (id: string, opts?: { clearKey?: boolean }) => {
     setBusyId(id);
     setStatus((s) => ({ ...s, [id]: "Saving…" }));
     try {
       const draft = drafts[id] || { apiKey: "", baseUrl: "", label: "" };
+      const slotBefore = slots.find((s) => s.id === id);
       const res = await fetch("/api/keys", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -144,11 +160,22 @@ export function KeyManager({ open: openProp, onOpenChange, panelOnly }: Props) {
         },
       }));
       await load();
+      onKeysUpdated?.();
+
+      const hadKeyBefore =
+        slotBefore?.source === "file" || slotBefore?.source === "env";
+      const enteredNewKey = Boolean(draft.apiKey?.trim());
+      const msg = opts?.clearKey
+        ? "Key cleared (file updated)"
+        : enteredNewKey || hadKeyBefore
+          ? "Saved on this machine (gitignored)"
+          : slotBefore?.needsKey
+            ? "Base URL updated (no API key set)"
+            : "Saved on this machine (gitignored)";
+
       setStatus((s) => ({
         ...s,
-        [id]: opts?.clearKey
-          ? "Key cleared (file updated)"
-          : "Saved on this machine (gitignored)",
+        [id]: msg,
       }));
     } catch (err) {
       setStatus((s) => ({
@@ -163,18 +190,53 @@ export function KeyManager({ open: openProp, onOpenChange, panelOnly }: Props) {
 
   const saveAll = async () => {
     setGlobalMsg("Saving all providers…");
-    let ok = 0;
-    for (const s of slots) {
-      try {
-        await save(s.id);
-        ok += 1;
-      } catch {
-        /* per-slot status */
-      }
+    try {
+      const items = slots.map((s) => {
+        const draft = drafts[s.id] || { apiKey: "", baseUrl: "", label: "" };
+        return {
+          id: s.id,
+          apiKey: draft.apiKey || undefined,
+          baseUrl: draft.baseUrl,
+          label: draft.label,
+        };
+      });
+
+      const res = await fetch("/api/keys", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Save all failed");
+
+      setDrafts((d) => {
+        const next = { ...d };
+        for (const s of slots) {
+          if (next[s.id]) {
+            next[s.id] = {
+              ...next[s.id],
+              apiKey: "",
+              dirty: false,
+            };
+          }
+        }
+        return next;
+      });
+
+      await load();
+      onKeysUpdated?.();
+      setGlobalMsg(
+        `Saved provider configurations to ${
+          storage?.relativePath || "config/api-keys.json"
+        }.`
+      );
+    } catch (err) {
+      setGlobalMsg(
+        `Save all failed: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
     }
-    setGlobalMsg(
-      `Saved ${ok} provider(s) to ${storage?.relativePath || "config/api-keys.json"}.`
-    );
   };
 
   const test = async (id: string) => {
@@ -323,6 +385,7 @@ export function KeyManager({ open: openProp, onOpenChange, panelOnly }: Props) {
                 }
                 value={draft.apiKey}
                 onChange={(e) => setDraft(slot.id, { apiKey: e.target.value })}
+                onKeyDown={(e) => handleInputKeyDown(e, slot.id)}
                 disabled={busy}
               />
             </label>
@@ -335,6 +398,7 @@ export function KeyManager({ open: openProp, onOpenChange, panelOnly }: Props) {
                 placeholder={slot.defaultBaseUrl || "https://…/v1"}
                 value={draft.baseUrl}
                 onChange={(e) => setDraft(slot.id, { baseUrl: e.target.value })}
+                onKeyDown={(e) => handleInputKeyDown(e, slot.id)}
                 disabled={busy}
               />
             </label>
@@ -346,6 +410,7 @@ export function KeyManager({ open: openProp, onOpenChange, panelOnly }: Props) {
                 placeholder="e.g. work key"
                 value={draft.label}
                 onChange={(e) => setDraft(slot.id, { label: e.target.value })}
+                onKeyDown={(e) => handleInputKeyDown(e, slot.id)}
                 disabled={busy}
               />
             </label>

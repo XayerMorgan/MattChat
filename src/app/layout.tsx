@@ -16,7 +16,13 @@ export const metadata: Metadata = {
   title: "MattChat",
   description:
     "MattChat — chat frontend for LM Studio and commercial APIs with side-by-side source A/B testing.",
-  // opengraph-image.jpg / twitter-image.jpg in this folder are picked up automatically.
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    shortcut: "/icon.svg",
+    apple: "/icon.svg",
+  },
   openGraph: {
     title: "MattChat",
     description:

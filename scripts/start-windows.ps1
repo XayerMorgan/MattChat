@@ -10,7 +10,7 @@
 param(
   [switch]$Public,
   [switch]$Share,
-  [int]$Port = 3010
+  [int]$Port = 3000
 )
 
 $ErrorActionPreference = "Stop"

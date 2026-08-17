@@ -18,7 +18,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PORT="${PORT:-3010}"
+PORT="${PORT:-3000}"
 export MATTCHAT_HOST_MODE="${MATTCHAT_HOST_MODE:-server}"
 export MATTCHAT_MAX_CONNECTIONS="${MATTCHAT_MAX_CONNECTIONS:-100}"
 export MATTCHAT_SERVER_NAME="${MATTCHAT_SERVER_NAME:-MattChat Server}"

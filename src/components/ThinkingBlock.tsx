@@ -1,24 +1,33 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./ThinkingBlock.module.css";
 
 type Props = {
   thinking: string;
   /** While the model is still streaming thinking tokens */
   active?: boolean;
-  /** Default open when true (e.g. while streaming) */
+  /** Default open when true */
   defaultOpen?: boolean;
 };
 
 export function ThinkingBlock({ thinking, active, defaultOpen }: Props) {
-  const [open, setOpen] = useState(Boolean(defaultOpen || active));
+  const [open, setOpen] = useState(Boolean(defaultOpen));
+  const activeRef = useRef(active);
 
   useEffect(() => {
-    if (active) setOpen(true);
+    // Automatically collapse thinking block once thinking completes so the primary answer takes focus
+    if (activeRef.current && !active) {
+      setOpen(false);
+    } else if (!activeRef.current && active) {
+      setOpen(true);
+    }
+    activeRef.current = active;
   }, [active]);
 
   if (!thinking && !active) return null;
+
+  const charCount = thinking ? thinking.length.toLocaleString() : "0";
 
   return (
     <div className={`${styles.wrap} ${active ? styles.active : ""}`}>
@@ -27,18 +36,25 @@ export function ThinkingBlock({ thinking, active, defaultOpen }: Props) {
         className={styles.toggle}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
+        aria-label={
+          active
+            ? `Thinking process in progress (${charCount} characters). Click to ${open ? "collapse" : "expand"}`
+            : `Reasoning log (${charCount} characters). Click to ${open ? "collapse" : "expand"}`
+        }
       >
-        <span className={styles.icon}>{active ? "◉" : "◎"}</span>
+        <span className={styles.icon}>{active ? "◉" : "🧠"}</span>
         <span className={styles.title}>
-          {active ? "Thinking…" : "Thinking"}
+          {active ? "Thinking…" : "Reasoning Process"}
         </span>
         <span className={styles.meta}>
-          {thinking ? `${thinking.length.toLocaleString()} chars` : "—"}
+          {thinking ? `${charCount} chars` : "—"}
         </span>
         <span className={styles.chev}>{open ? "▾" : "▸"}</span>
       </button>
       {open && (
-        <pre className={styles.body}>{thinking || (active ? "…" : "")}</pre>
+        <pre className={styles.body} aria-live="polite">
+          {thinking || (active ? "…" : "")}
+        </pre>
       )}
     </div>
   );

@@ -17,6 +17,7 @@ export type HelpSectionId =
   | "start"
   | "modes"
   | "sources"
+  | "models_rec"
   | "speed"
   | "files"
   | "output"
@@ -110,6 +111,50 @@ const SECTIONS: Section[] = [
           <li>
             Personalities rewrite the system prompt (concise, helpful, random,
             etc.).
+          </li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "models_rec",
+    icon: "🤖",
+    title: "Open models guide",
+    teaser: "Best thinking & non-thinking models",
+    accent: "purple",
+    body: (
+      <>
+        <p>
+          Top open-weight models for local LM Studio / vLLM deployments:
+        </p>
+
+        <p style={{ marginTop: "10px", marginBottom: "4px" }}>
+          <strong>🧠 Thinking Models (Chain-of-Thought / Reasoning)</strong>
+        </p>
+        <ul>
+          <li>
+            <strong>DeepSeek-R1-Distill-Qwen-32B</strong> — Local sweet spot (24GB–32GB RAM). Frontier reasoning on a single Mac / GPU.
+          </li>
+          <li>
+            <strong>Qwen-2.5-Coder-32B (CoT)</strong> — Ideal for architectural code reasoning and multi-file debugging.
+          </li>
+          <li>
+            <strong>DeepSeek-R1 / Kimi K3 / GLM-5.2 (MoE)</strong> — Enterprise-scale reasoning and long-horizon agentic planning.
+          </li>
+        </ul>
+
+        <p style={{ marginTop: "10px", marginBottom: "4px" }}>
+          <strong>⚡ Non-Thinking Models (Fast Direct Chat & RAG)</strong>
+        </p>
+        <ul>
+          <li>
+            <strong>Qwen 2.5 / 3.6 (14B, 32B, 72B)</strong> — Gold standard for intelligence-per-gigabyte, tool use, and general chat.
+          </li>
+          <li>
+            <strong>Llama 3.3 70B</strong> — Exceptional instruction following, function calling, and structured output.
+          </li>
+          <li>
+            <strong>Phi-4 (14B)</strong> — Fast, lightweight model for CPU fallback or smaller VRAM GPUs.
           </li>
         </ul>
       </>
@@ -243,7 +288,7 @@ const SECTIONS: Section[] = [
         <ul>
           <li>
             Each person can run their own client on{" "}
-            <code>localhost:3010</code> pointing at a shared LM Studio URL.
+            <code>localhost:3000</code> pointing at a shared LM Studio URL.
           </li>
           <li>
             Or run one shared MattChat server (

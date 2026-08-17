@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PORT="${PORT:-3010}"
+PORT="${PORT:-3000}"
 PUBLIC=0
 SHARE=0
 for arg in "$@"; do
