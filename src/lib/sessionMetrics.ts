@@ -4,7 +4,7 @@ export type QueryMetric = {
   sessionId: string;
   queryId: string;
   timestampIso: string;
-  mode: "single" | "ab";
+  mode: "single" | "ab" | "autopilot";
   pane: "a" | "b" | "";
   provider: string;
   model: string;
@@ -66,6 +66,22 @@ export type TranscriptMessage =
         latencyMs?: number;
         ttftMs?: number | null;
         error?: string;
+      };
+    }
+  | {
+      kind: "autopilot";
+      turn: number;
+      speaker: "a" | "b";
+      label: string;
+      model?: string;
+      content: string;
+      thinking?: string;
+      error?: string;
+      timing?: {
+        startIso?: string;
+        endIso?: string;
+        durationMs?: number;
+        ttftMs?: number | null;
       };
     };
 
@@ -277,6 +293,30 @@ export function messagesToMarkdown(
         );
         out.push("");
       }
+    } else if (m.kind === "autopilot") {
+      out.push(
+        `### Autopilot Turn ${m.turn} — Session ${m.speaker.toUpperCase()} (${m.label})`
+      );
+      if (m.model) out.push(`Model: \`${m.model}\``);
+      if (m.timing?.durationMs != null) {
+        out.push(
+          `*Duration ${m.timing.durationMs}ms` +
+            (m.timing.ttftMs != null ? ` · TTFT ${m.timing.ttftMs}ms` : "") +
+            "*"
+        );
+      }
+      if (m.error) out.push(`**Error:** ${m.error}`);
+      out.push("");
+      if (m.thinking?.trim()) {
+        out.push("<details><summary>Thinking</summary>");
+        out.push("");
+        out.push(m.thinking.trim());
+        out.push("");
+        out.push("</details>");
+        out.push("");
+      }
+      out.push(m.content || "");
+      out.push("");
     }
   }
 

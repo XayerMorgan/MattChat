@@ -563,10 +563,11 @@
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.85rem 1.25rem;
+  gap: 0.65rem 1rem;
+  padding: 0.75rem 1.25rem;
   border-bottom: 1px solid var(--border);
   background: rgba(9, 11, 16, 0.78);
   backdrop-filter: blur(12px);
@@ -690,9 +691,361 @@
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  flex-shrink: 0;
   flex-wrap: wrap;
   justify-content: flex-end;
+  max-width: 100%;
+}
+
+.mainModeBar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.mainModeGroup {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  gap: 0.2rem;
+}
+
+.mainModeBtn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 9px;
+  padding: 0.36rem 0.72rem;
+  min-height: 32px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mainModeBtn:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.mainModeBtnActive {
+  background: var(--accent-soft);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(122, 162, 255, 0.35);
+}
+
+.lcarsToggleBtn {
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  background: rgba(255, 153, 0, 0.1);
+  color: #ffcc99;
+  border-radius: 999px;
+  padding: 0.36rem 0.85rem;
+  min-height: 32px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lcarsToggleBtnActive {
+  background: #ff9900;
+  color: #000000;
+  border-color: #ffcc66;
+  box-shadow: 0 0 14px rgba(255, 153, 0, 0.35);
+}
+
+.mobileSourcesBtn {
+  display: none;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  border-radius: 10px;
+  padding: 0.36rem 0.7rem;
+  min-height: 32px;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+/* Model selection bar sitting directly above the chat window */
+.modelWindowBar {
+  padding: 0.6rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  background: rgba(13, 17, 26, 0.85);
+}
+
+.modelWindowSingle {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem;
+}
+
+.modelWindowGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.windowModelCard {
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  border-radius: 12px;
+  padding: 0.5rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.windowModelCardA {
+  border-left: 3px solid var(--a);
+}
+
+.windowModelCardB {
+  border-left: 3px solid var(--b);
+}
+
+.windowModelHead {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.windowProviderSelect {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  min-width: 0;
+  max-width: 170px;
+}
+
+.windowModelRow {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.windowModelSelect {
+  flex: 1 1 160px;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.32rem 0.5rem;
+  font-size: 0.78rem;
+  font-family: var(--font-mono);
+}
+
+.windowPersonalitySelect {
+  flex: 0 1 145px;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.32rem 0.45rem;
+  font-size: 0.75rem;
+}
+
+/* Autopilot control strip */
+.autopilotBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 0.9rem;
+  padding: 0.5rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  background: rgba(20, 26, 40, 0.75);
+}
+
+.autopilotControls {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.autopilotField {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.autopilotField select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.75rem;
+}
+
+.autopilotStatusPill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid rgba(122, 162, 255, 0.35);
+}
+
+.autopilotActions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.autopilotStopBtn {
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: 10px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.autopilotStarters {
+  margin: 0.85rem auto 0;
+  max-width: 460px;
+  text-align: left;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  border-radius: 12px;
+  padding: 0.7rem 0.8rem;
+}
+
+.starterChips {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.starterChip {
+  text-align: left;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  border-radius: 10px;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.starterChip:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.autopilotTurn {
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  border-radius: 14px;
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.autopilotTurnA {
+  border-left: 4px solid var(--a);
+  margin-right: clamp(0px, 4vw, 3rem);
+}
+
+.autopilotTurnB {
+  border-left: 4px solid var(--b);
+  margin-left: clamp(0px, 4vw, 3rem);
+}
+
+.autopilotTurnHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.lcarsStandbyBadge {
+  display: inline-block;
+  margin-bottom: 0.6rem;
+  padding: 0.28rem 0.9rem;
+  border-radius: 999px;
+  background: #ff9900;
+  color: #000000;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.advancedDetails {
+  border: 1px solid rgba(204, 153, 204, 0.4);
+  border-radius: 14px;
+  background: #09090e;
+  padding: 0.5rem 0.65rem;
+}
+
+.advancedSummary {
+  cursor: pointer;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #ffcc99;
+  list-style: none;
+}
+
+.advancedBody {
+  margin-top: 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.messagesDebate {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  align-content: start;
+}
+
+.messagesDebate .bubbleUser {
+  grid-column: 1 / -1;
+  max-width: 100%;
+}
+
+.messagesDebate .autopilotTurnA {
+  grid-column: 1;
+  margin-right: 0;
+}
+
+.messagesDebate .autopilotTurnB {
+  grid-column: 2;
+  margin-left: 0;
+}
+
+.autopilotTurnWho {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+}
+
+.sendBtnStop {
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  box-shadow: 0 8px 24px rgba(239, 68, 68, 0.28);
 }
 
 .chatArea {
@@ -1062,8 +1415,8 @@
   margin: auto;
   text-align: center;
   color: var(--text-muted);
-  max-width: 460px;
-  padding: 2rem 1rem;
+  max-width: 480px;
+  padding: 1.1rem 1rem;
 }
 
 .empty h3 {
@@ -1128,20 +1481,217 @@
     grid-template-columns: 1fr;
   }
 
+  .mobileSourcesBtn {
+    display: inline-flex;
+    align-items: center;
+  }
+
   .sidebar {
+    display: none;
     position: relative;
     max-height: none;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebarOpen {
+    display: flex;
   }
 }
 
 /* Only stack A/B on very narrow phones — keep side-by-side otherwise */
 @media (max-width: 640px) {
-  .abGrid {
+  .topbar,
+  .modelWindowBar,
+  .autopilotBar {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .abGrid,
+  .modelWindowGrid,
+  .messagesDebate {
     grid-template-columns: 1fr;
   }
 
   .abPaneA,
-  .abPaneB {
+  .abPaneB,
+  .messagesDebate .autopilotTurnA,
+  .messagesDebate .autopilotTurnB {
     grid-column: auto;
   }
+
+  .autopilotTurnA,
+  .autopilotTurnB {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .composer {
+    padding: 0.65rem 0.75rem;
+  }
+
+  .composerInner {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .sendBtn {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* ============================================================
+   LCARS Mode (Star Trek Library Computer Access/Retrieval System)
+   ============================================================ */
+.lcarsShell {
+  --bg: #000000;
+  --bg-elevated: #09090d;
+  --bg-panel: #0e0e14;
+  --bg-soft: #171722;
+  --border: #ff9900;
+  --border-strong: #cc99cc;
+  --text: #ffeedd;
+  --text-muted: #ffcc99;
+  --text-dim: #cc99cc;
+  --accent: #ff9900;
+  --accent-2: #cc99cc;
+  --accent-soft: rgba(255, 153, 0, 0.18);
+  --a: #ff9900;
+  --a-soft: rgba(255, 153, 0, 0.16);
+  --b: #99ccff;
+  --b-soft: rgba(153, 204, 255, 0.16);
+  background: #000000;
+}
+
+.lcarsShell .sidebar {
+  background: #000000;
+  border-right: 6px solid #ff9900;
+}
+
+.lcarsShell .topbar {
+  background: #000000;
+  border-bottom: 4px solid #cc99cc;
+  border-left: 12px solid #ff9900;
+}
+
+.lcarsShell .topbar h2,
+.lcarsShell .sectionTitle,
+.lcarsShell .modalityTitle {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #ff9900;
+}
+
+.lcarsShell .modelWindowBar {
+  background: #050508;
+  border-bottom: 3px solid #99ccff;
+  border-left: 12px solid #cc99cc;
+}
+
+.lcarsShell .autopilotBar {
+  background: #08080e;
+  border-bottom: 3px solid #ff9900;
+  border-left: 12px solid #99ccff;
+}
+
+.lcarsShell .windowModelCard,
+.lcarsShell .section,
+.lcarsShell .autopilotTurn,
+.lcarsShell .abPane,
+.lcarsShell .modalityBox,
+.lcarsShell .autopilotStarters {
+  background: #0a0a0f;
+  border-radius: 18px 4px 18px 4px;
+  border-color: rgba(255, 153, 0, 0.45);
+}
+
+.lcarsShell .windowModelCardA,
+.lcarsShell .autopilotTurnA,
+.lcarsShell .abPaneA {
+  border-left: 8px solid #ff9900;
+}
+
+.lcarsShell .windowModelCardB,
+.lcarsShell .autopilotTurnB,
+.lcarsShell .abPaneB {
+  border-left: 8px solid #99ccff;
+}
+
+.lcarsShell .badgeA {
+  background: #ff9900;
+  color: #000000;
+  border-radius: 999px;
+  font-weight: 900;
+}
+
+.lcarsShell .badgeB {
+  background: #99ccff;
+  color: #000000;
+  border-radius: 999px;
+  font-weight: 900;
+}
+
+.lcarsShell .mainModeGroup,
+.lcarsShell .modeToggle {
+  border-radius: 999px;
+  border-color: #cc99cc;
+  background: #000000;
+}
+
+.lcarsShell .mainModeBtn,
+.lcarsShell .modeBtn,
+.lcarsShell .ghostBtn,
+.lcarsShell .iconBtn {
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+}
+
+.lcarsShell .mainModeBtnActive,
+.lcarsShell .mainModeBtn[aria-pressed="true"],
+.lcarsShell .modeBtnActive {
+  background: #ff9900;
+  color: #000000;
+  box-shadow: none;
+}
+
+.lcarsShell .ghostBtn,
+.lcarsShell .iconBtn {
+  border-color: #cc99cc;
+  color: #ffcc99;
+}
+
+.lcarsShell .sendBtn {
+  border-radius: 999px;
+  background: #ff9900;
+  color: #000000;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 900;
+  box-shadow: none;
+}
+
+.lcarsShell .sendBtnStop,
+.lcarsShell .autopilotStopBtn {
+  background: #ff6666;
+  color: #000000;
+  border-color: #ff6666;
+  border-radius: 999px;
+}
+
+.lcarsShell .composer {
+  background: #000000;
+  border-top: 4px solid #ff9900;
+  border-left: 12px solid #99ccff;
+}
+
+.lcarsShell .composer textarea {
+  background: #0a0a0f;
+  border-color: #cc99cc;
+  border-radius: 14px;
 }

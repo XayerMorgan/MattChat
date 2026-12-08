@@ -267,7 +267,11 @@ export function listKeySlotsPublic(): KeySlotPublic[] {
       docsUrl: meta.docsUrl,
       placeholder: meta.placeholder,
       defaultBaseUrl: meta.defaultBaseUrl,
-      configured: meta.needsKey ? source === "env" || source === "file" : true,
+      configured: meta.needsKey
+        ? source === "env" || source === "file"
+        : meta.id === "custom"
+          ? Boolean(baseUrl)
+          : true,
       source,
       maskedKey:
         source === "env" || source === "file"

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./page.module.css";
 import {
   PROVIDER_META,
+  describeCustomBaseUrl,
   describeLmStudioBaseUrl,
   displayModelName,
   isLmStudio,
@@ -36,6 +37,8 @@ import { FAST_DEFAULTS } from "@/lib/speed";
 import { streamChatComplete } from "@/lib/streamClient";
 import { mattchatHeaders } from "@/lib/clientId";
 import {
+  downloadChatMarkdown,
+  messagesToMarkdown,
   newSessionId,
   promptPreview,
   runSessionExport,
@@ -68,7 +71,7 @@ import {
   tokensPerSecond,
 } from "@/lib/tokens";
 
-type Mode = "single" | "ab";
+type Mode = "single" | "ab" | "autopilot";
 type ConnState = "idle" | "loading" | "ok" | "error";
 
 type UiMessage =
@@ -97,6 +100,21 @@ type UiMessage =
       a: PaneState;
       b: PaneState;
       winner?: "a" | "b" | "tie";
+    }
+  | {
+      id: string;
+      kind: "autopilot";
+      turn: number;
+      totalTurns: number;
+      speaker: "a" | "b";
+      content: string;
+      thinking?: string;
+      thinkingActive?: boolean;
+      label: string;
+      model: string;
+      error?: string;
+      loading: boolean;
+      timing?: TimingStamp;
     };
 
 type PaneState = {
@@ -262,6 +280,7 @@ export default function Home() {
   const [customPersonalityB, setCustomPersonalityB] = useState("");
   const [runtimeA, setRuntimeA] = useState<SourceRuntime>(emptyRuntime);
   const [runtimeB, setRuntimeB] = useState<SourceRuntime>(emptyRuntime);
+  const [catalogCache, setCatalogCache] = useState<Record<string, ModelRow[]>>({});
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<PreparedAttachment[]>([]);
@@ -282,6 +301,17 @@ export default function Home() {
   const [sessionId] = useState(() => newSessionId());
   const [sessionMetrics, setSessionMetrics] = useState<QueryMetric[]>([]);
   const [liveGen, setLiveGen] = useState<LiveGenStats | null>(null);
+  const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
+  const [autopilotTurns, setAutopilotTurns] = useState(0); // 0 = ∞ Until Stopped
+  const [autopilotDelayMs, setAutopilotDelayMs] = useState(800);
+  const [autopilotRunning, setAutopilotRunning] = useState(false);
+  const [autopilotProgress, setAutopilotProgress] = useState<{
+    turn: number;
+    total: number;
+    speaker: "a" | "b";
+  } | null>(null);
+  const [captureCopied, setCaptureCopied] = useState(false);
+  const autopilotAbortRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -566,7 +596,7 @@ export default function Home() {
         .filter((m) => m.loaded === true)
         .map((m) => m.id);
       if (!loaded.length) return;
-      if (model && loaded.includes(model)) return;
+      if (model && runtime.modelDetails.some((m) => m.id === model)) return;
       const next =
         (runtime.defaultModelId && loaded.includes(runtime.defaultModelId)
           ? runtime.defaultModelId
@@ -974,6 +1004,10 @@ export default function Home() {
         listSource,
         hasLoadState: loadedCount > 0,
       };
+      if (modelDetails.length > 0) {
+        const cacheKey = `${source.provider}::${(source.baseUrl || "").trim()}`;
+        setCatalogCache((prev) => ({ ...prev, [cacheKey]: modelDetails }));
+      }
 
       const nextBaseUrl =
         isLmStudio(source.provider) || source.provider === "custom"
@@ -1044,6 +1078,11 @@ export default function Home() {
         setSourceA((s) => (s.provider === "lmstudio" && !s.baseUrl ? { ...s, baseUrl: lmSlot.baseUrl } : s));
         setSourceB((s) => (s.provider === "lmstudio" && !s.baseUrl ? { ...s, baseUrl: lmSlot.baseUrl } : s));
       }
+      const customSlot = slots.find((s) => s.id === "custom");
+      if (customSlot?.baseUrl) {
+        setSourceA((s) => (s.provider === "custom" && !s.baseUrl ? { ...s, baseUrl: customSlot.baseUrl } : s));
+        setSourceB((s) => (s.provider === "custom" && !s.baseUrl ? { ...s, baseUrl: customSlot.baseUrl } : s));
+      }
     } catch {
       /* ignore */
     }
@@ -1062,9 +1101,22 @@ export default function Home() {
     }
   }, [refreshKeysCount]);
 
-  // No auto model scans. LM Studio is only contacted on:
-  //   1) Send → POST /api/chat (exactly once)
-  //   2) User clicks Scan → POST /api/models (optional)
+  // Auto-scan Session A on mount so available models populate the dropdown right away.
+  const initialScanDoneRef = useRef(false);
+  useEffect(() => {
+    if (!hydrated || initialScanDoneRef.current) return;
+    initialScanDoneRef.current = true;
+    void fetchModels("a");
+  }, [hydrated, fetchModels]);
+
+  // Auto-scan Session B when entering A/B or Debate if its provider/host hasn't been scanned yet.
+  useEffect(() => {
+    if (!hydrated) return;
+    if (mode !== "ab" && mode !== "autopilot") return;
+    const keyB = `${sourceB.provider}::${(sourceB.baseUrl || "").trim()}`;
+    if (catalogCache[keyB]?.length || runtimeB.conn !== "idle") return;
+    void fetchModels("b");
+  }, [hydrated, mode, sourceB.provider, sourceB.baseUrl, catalogCache, runtimeB.conn, fetchModels]);
 
   const updateSource = (which: "a" | "b", patch: Partial<SourceConfig>) => {
     if (which === "a") setSourceA((s) => ({ ...s, ...patch }));
@@ -1135,8 +1187,8 @@ export default function Home() {
   };
 
   const hasAbInSession =
-    messages.some((m) => m.kind === "ab") ||
-    sessionMetrics.some((m) => m.mode === "ab") ||
+    messages.some((m) => m.kind === "ab" || m.kind === "autopilot") ||
+    sessionMetrics.some((m) => m.mode === "ab" || m.mode === "autopilot") ||
     history.length > 0;
 
   const setWinner = (msgId: string, winner: "a" | "b" | "tie") => {
@@ -1176,7 +1228,7 @@ export default function Home() {
     // Other providers need an explicit model id.
     if (!isLmStudio(sourceA.provider) && !sourceA.model.trim()) return false;
     if (
-      mode === "ab" &&
+      (mode === "ab" || mode === "autopilot") &&
       !isLmStudio(sourceB.provider) &&
       !sourceB.model.trim()
     ) {
@@ -1203,24 +1255,384 @@ export default function Home() {
   const ensureLoadedLmModel = (which: "a" | "b"): SourceConfig => {
     const source = which === "a" ? sourceA : sourceB;
     if (!isLmStudio(source.provider)) return source;
+    if (source.model.trim()) return source;
     const runtime = which === "a" ? runtimeA : runtimeB;
     const loaded = runtime.modelDetails
       .filter((m) => m.loaded)
       .map((m) => m.id);
     if (!loaded.length) return source;
-    if (loaded.includes(source.model)) return source;
     const nextModel =
       (runtime.defaultModelId && loaded.includes(runtime.defaultModelId)
         ? runtime.defaultModelId
         : loaded[0]) || source.model;
-    if (nextModel === source.model) return source;
+    if (!nextModel || nextModel === source.model) return source;
     const next = { ...source, model: nextModel, label: undefined };
     if (which === "a") setSourceA(next);
     else setSourceB(next);
-    setStatus(
-      `${which.toUpperCase()}: switched to loaded ${shortModel(nextModel)} (previous id was not in memory)`
-    );
     return next;
+  };
+
+  const stopAutopilot = useCallback(() => {
+    autopilotAbortRef.current = true;
+    abortRef.current?.abort();
+    setAutopilotRunning(false);
+    setAutopilotProgress(null);
+    setBusy(false);
+    busyRef.current = false;
+    setStatus("Autopilot stopped — conversation captured.");
+  }, []);
+
+  const captureTranscriptMarkdown = useCallback(() => {
+    return messagesToMarkdown(messages as unknown as TranscriptMessage[], {
+      sessionId,
+      sessionNote: `Mode: ${mode} · Session A: ${sourceLabel(sourceA.provider, sourceA.model)} · Session B: ${sourceLabel(sourceB.provider, sourceB.model)}`,
+    });
+  }, [messages, sessionId, mode, sourceA, sourceB]);
+
+  const copyCapturedTranscript = useCallback(async () => {
+    if (!messages.length) return;
+    try {
+      await navigator.clipboard.writeText(captureTranscriptMarkdown());
+      setCaptureCopied(true);
+      setStatus("Captured conversation copied to clipboard.");
+      setTimeout(() => setCaptureCopied(false), 2000);
+    } catch {
+      setStatus("Clipboard copy failed — use Capture .md instead.");
+    }
+  }, [messages.length, captureTranscriptMarkdown]);
+
+  const downloadCapturedTranscript = useCallback(() => {
+    if (!messages.length) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    downloadChatMarkdown(
+      `mattchat-autopilot-${stamp}.md`,
+      captureTranscriptMarkdown()
+    );
+    setStatus("Captured conversation downloaded as Markdown.");
+  }, [messages.length, captureTranscriptMarkdown]);
+
+  const runAutopilot = async (
+    seedPrompt: string,
+    turnsToRun: number,
+    attsSnapshot: PreparedAttachment[] = []
+  ) => {
+    const activeA = ensureLoadedLmModel("a");
+    const activeB = ensureLoadedLmModel("b");
+
+    autopilotAbortRef.current = false;
+    setAutopilotRunning(true);
+    setBusy(true);
+    busyRef.current = true;
+    abortRef.current?.abort();
+
+    const existingAutopilot = messages.filter(
+      (m): m is Extract<UiMessage, { kind: "autopilot" }> =>
+        m.kind === "autopilot" && !m.error && Boolean(m.content.trim())
+    );
+    const existingSeed =
+      messages.find((m): m is Extract<UiMessage, { kind: "user" }> => m.kind === "user")
+        ?.content || seedPrompt;
+
+    const baseTurnOffset = existingAutopilot.length;
+    const effectiveLimit = turnsToRun === 0 ? 100 : turnsToRun;
+    const totalTurns = turnsToRun === 0 ? 0 : baseTurnOffset + effectiveLimit;
+
+    // Seed message when starting or when user supplies a fresh prompt
+    if (seedPrompt.trim()) {
+      const { display } = buildUserPayload(seedPrompt, attsSnapshot);
+      setMessages((m) => [
+        ...m,
+        {
+          id: uid(),
+          kind: "user",
+          content: display,
+          attachmentNames: attsSnapshot.map((a) => a.name),
+          attachmentPreviews: attsSnapshot.map(preparedToPreview),
+          startIso: nowIso(),
+        },
+      ]);
+    }
+
+    const composedA = composeSystemPrompt(
+      systemPrompt,
+      personalityA,
+      customPersonalityA
+    );
+    const composedB = composeSystemPrompt(
+      systemPrompt,
+      personalityB,
+      customPersonalityB
+    );
+
+    // Reconstruct per-speaker perspective histories so each session sees its own replies as assistant
+    // and the peer's replies as user.
+    const historyA: ChatMessage[] = [];
+    const historyB: ChatMessage[] = [];
+    if (existingAutopilot.length === 0) {
+      historyA.push({ role: "user", content: seedPrompt });
+    } else {
+      historyA.push({ role: "user", content: existingSeed });
+      for (const m of existingAutopilot) {
+        if (m.speaker === "a") {
+          historyA.push({ role: "assistant", content: m.content });
+          historyB.push({
+            role: "user",
+            content:
+              historyB.length === 0
+                ? `Topic: ${existingSeed}\n\nSession A says:\n${m.content}`
+                : m.content,
+          });
+        } else {
+          historyB.push({ role: "assistant", content: m.content });
+          historyA.push({ role: "user", content: m.content });
+        }
+      }
+      if (seedPrompt.trim()) {
+        historyA.push({ role: "user", content: seedPrompt });
+        historyB.push({ role: "user", content: seedPrompt });
+      }
+    }
+
+    const lastSpeaker = existingAutopilot[existingAutopilot.length - 1]?.speaker;
+    let currentSpeaker: "a" | "b" = lastSpeaker === "a" ? "b" : "a";
+
+    try {
+      for (let i = 0; i < effectiveLimit; i++) {
+        if (autopilotAbortRef.current) break;
+
+        const turnNum = baseTurnOffset + i + 1;
+        const speaker = currentSpeaker;
+        const source = speaker === "a" ? activeA : activeB;
+        const composed = speaker === "a" ? composedA : composedB;
+        const speakerLabel = `${sourceLabel(source.provider, source.model)} · ${composed.personalityName}`;
+
+        setAutopilotProgress({ turn: turnNum, total: totalTurns, speaker });
+        setStatus(
+          `Debate Turn ${turnNum}${totalTurns ? `/${totalTurns}` : ""} · Session ${speaker.toUpperCase()} (${shortModel(source.model)}) responding…`
+        );
+
+        const controller = new AbortController();
+        abortRef.current = controller;
+        const turnStartIso = nowIso();
+        genStartMsRef.current = Date.now();
+        liveLastUiMsRef.current = 0;
+        setLiveGen({
+          active: true,
+          label: `Auto ${turnNum}/${totalTurns} · ${speaker.toUpperCase()}`,
+          outTokens: 0,
+          thinkingTokens: 0,
+          tokensPerSec: 0,
+          elapsedMs: 0,
+        });
+
+        const msgId = uid();
+        setMessages((m) => [
+          ...m,
+          {
+            id: msgId,
+            kind: "autopilot",
+            turn: turnNum,
+            totalTurns,
+            speaker,
+            content: "",
+            thinking: "",
+            thinkingActive: false,
+            label: speakerLabel,
+            model: source.model,
+            loading: true,
+            timing: { startIso: turnStartIso },
+          },
+        ]);
+
+        const peerHistory = speaker === "a" ? historyA : historyB;
+        const apiMessages: ChatMessage[] = [
+          {
+            role: "system",
+            content: `${composed.system}\n\nYou are Session ${speaker.toUpperCase()} in a direct back-and-forth dialogue with Session ${speaker === "a" ? "B" : "A"}. Respond directly to what they said and advance the conversation.`,
+          },
+          ...peerHistory.slice(-(maxTurns * 2)),
+        ];
+
+        let finalReply = "";
+        let finalThinking = "";
+        let hadError = "";
+
+        try {
+          let lastContent = "";
+          let lastThinking = "";
+          const result = await streamChatComplete({
+            source,
+            messages: apiMessages,
+            signal: controller.signal,
+            onThinking: (_chunk, full) => {
+              lastThinking = full;
+              pushLiveGen({
+                label: `Auto ${turnNum}/${totalTurns} · ${speaker.toUpperCase()}`,
+                content: lastContent,
+                thinking: full,
+              });
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === msgId && msg.kind === "autopilot"
+                    ? { ...msg, thinking: full, thinkingActive: true }
+                    : msg
+                )
+              );
+            },
+            onDelta: (_chunk, full) => {
+              lastContent = full;
+              pushLiveGen({
+                label: `Auto ${turnNum}/${totalTurns} · ${speaker.toUpperCase()}`,
+                content: full,
+                thinking: lastThinking,
+              });
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === msgId && msg.kind === "autopilot"
+                    ? { ...msg, content: full, thinkingActive: false }
+                    : msg
+                )
+              );
+            },
+          });
+
+          const endIso = nowIso();
+          hadError = result.error || "";
+          finalReply = result.error
+            ? lastContent || result.error
+            : result.text.trim()
+              ? result.text
+              : lastContent;
+          finalThinking = result.thinking || lastThinking || "";
+
+          recordMetric({
+            sessionId,
+            queryId: msgId,
+            timestampIso: endIso,
+            mode: "autopilot",
+            pane: speaker,
+            provider: source.provider,
+            model: result.meta?.model || source.model,
+            label: result.meta?.label || speakerLabel,
+            personality: composed.personalityName,
+            promptPreview: promptPreview(
+              String(apiMessages[apiMessages.length - 1]?.content || seedPrompt)
+            ),
+            promptChars: String(
+              apiMessages[apiMessages.length - 1]?.content || ""
+            ).length,
+            responseChars: finalReply.length,
+            thinkingChars: finalThinking.length,
+            latencyMs: result.latencyMs ?? null,
+            ttftMs: result.ttftMs ?? null,
+            answerTtftMs: result.answerTtftMs ?? null,
+            promptTokens: result.usage?.promptTokens ?? null,
+            completionTokens: result.usage?.completionTokens ?? null,
+            totalTokens: result.usage?.totalTokens ?? null,
+            reasoningTokens: result.usage?.reasoningTokens ?? null,
+            error: hadError,
+          });
+
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === msgId && msg.kind === "autopilot"
+                ? {
+                    ...msg,
+                    content: finalReply,
+                    thinking: finalThinking,
+                    thinkingActive: false,
+                    error: hadError || undefined,
+                    loading: false,
+                    label: result.meta?.label || speakerLabel,
+                    model: result.meta?.model || source.model,
+                    timing: {
+                      startIso: turnStartIso,
+                      endIso,
+                      durationMs:
+                        result.latencyMs ??
+                        Date.now() - new Date(turnStartIso).getTime(),
+                      ttftMs: result.ttftMs,
+                      answerTtftMs: result.answerTtftMs,
+                    },
+                  }
+                : msg
+            )
+          );
+        } catch (err) {
+          if ((err as Error).name === "AbortError" || autopilotAbortRef.current) {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === msgId && msg.kind === "autopilot"
+                  ? { ...msg, loading: false, thinkingActive: false }
+                  : msg
+              )
+            );
+            break;
+          }
+          hadError = err instanceof Error ? err.message : String(err);
+          const endIso = nowIso();
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === msgId && msg.kind === "autopilot"
+                ? {
+                    ...msg,
+                    error: hadError,
+                    content: hadError,
+                    loading: false,
+                    thinkingActive: false,
+                    timing: {
+                      startIso: turnStartIso,
+                      endIso,
+                      durationMs:
+                        Date.now() - new Date(turnStartIso).getTime(),
+                    },
+                  }
+                : msg
+            )
+          );
+        }
+
+        if (hadError || autopilotAbortRef.current) {
+          if (hadError) {
+            setStatus(`Autopilot paused on Turn ${turnNum}: ${hadError}`);
+          }
+          break;
+        }
+
+        // Feed this reply to the other session
+        if (speaker === "a") {
+          historyA.push({ role: "assistant", content: finalReply });
+          historyB.push({
+            role: "user",
+            content:
+              historyB.length === 0
+                ? `Topic: ${existingSeed || seedPrompt}\n\nSession A says:\n${finalReply}`
+                : finalReply,
+          });
+        } else {
+          historyB.push({ role: "assistant", content: finalReply });
+          historyA.push({ role: "user", content: finalReply });
+        }
+
+        currentSpeaker = speaker === "a" ? "b" : "a";
+
+        if (i < effectiveLimit - 1 && autopilotDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, autopilotDelayMs));
+        }
+      }
+
+      if (!autopilotAbortRef.current) {
+        setStatus(
+          `Debate complete — conversation captured. Use Copy Transcript or Capture .md to save.`
+        );
+      }
+      setLiveGen((prev) => (prev ? { ...prev, active: false } : prev));
+    } finally {
+      setAutopilotRunning(false);
+      setAutopilotProgress(null);
+      setBusy(false);
+      busyRef.current = false;
+    }
   };
 
   const send = async () => {
@@ -1228,6 +1640,13 @@ export default function Home() {
 
     const prompt = input.trim();
     const attsSnapshot = [...attachments];
+
+    if (mode === "autopilot") {
+      setInput("");
+      setAttachments([]);
+      await runAutopilot(prompt, autopilotTurns, attsSnapshot);
+      return;
+    }
     const startIso = nowIso();
     const { display, apiContent } = buildUserPayload(prompt, attsSnapshot);
     const activeA = ensureLoadedLmModel("a");
@@ -1784,13 +2203,32 @@ export default function Home() {
       source.provider === "lmstudio" || source.provider === "custom";
     const isLocal = isLmStudio(source.provider);
     const derived = sourceLabel(source.provider, source.model);
+    const cacheKey = `${source.provider}::${(source.baseUrl || "").trim()}`;
+    const cachedDetails = catalogCache[cacheKey] || [];
     const details: ModelRow[] =
       runtime.modelDetails.length > 0
         ? runtime.modelDetails
-        : runtime.models.map((id) => ({
-            id,
-            loaded: undefined as boolean | undefined,
-          }));
+        : runtime.models.length > 0
+          ? runtime.models.map((id) => ({
+              id,
+              loaded: undefined as boolean | undefined,
+            }))
+          : cachedDetails;
+
+    const fallbackOptions: ModelRow[] = [];
+    if (details.length === 0) {
+      if (source.model) {
+        fallbackOptions.push({ id: source.model });
+      }
+      const def = PROVIDER_META[source.provider].defaultModel;
+      if (def && !fallbackOptions.some((o) => o.id === def)) {
+        fallbackOptions.push({ id: def });
+      }
+      if (fallbackOptions.length === 0) {
+        fallbackOptions.push({ id: "" });
+      }
+    }
+    const selectOptions = details.length > 0 ? details : fallbackOptions;
 
     return (
       <div
@@ -1855,6 +2293,16 @@ export default function Home() {
                     : "",
                 label: undefined,
               });
+              const nextKey = `${provider}::${(
+                isLmStudio(provider)
+                  ? source.baseUrl || ""
+                  : provider === "custom"
+                    ? source.baseUrl || ""
+                    : ""
+              ).trim()}`;
+              if (!catalogCache[nextKey]?.length) {
+                setTimeout(() => void fetchModels(which), 0);
+              }
             }}
           >
             {(Object.keys(PROVIDER_META) as ProviderId[]).map((id) => (
@@ -1867,8 +2315,16 @@ export default function Home() {
 
         {(showBase || source.provider === "gemini") && (
           <div className={styles.field}>
-            <label>Base URL {source.provider === "gemini" ? "(optional override)" : ""}</label>
+            <label htmlFor={`base-url-${which}`}>
+              Base URL{" "}
+              {source.provider === "gemini"
+                ? "(optional override)"
+                : source.provider === "custom"
+                  ? "(OpenAI-compatible / CORS)"
+                  : ""}
+            </label>
             <input
+              id={`base-url-${which}`}
               value={source.baseUrl || ""}
               onChange={(e) => updateSource(which, { baseUrl: e.target.value })}
               onBlur={() => {
@@ -1882,20 +2338,31 @@ export default function Home() {
               }}
               placeholder={
                 source.provider === "lmstudio"
-                  ? "http://192.168.x.x:1234/v1"
+                  ? "http://parley.doit.txstate.edu:1234/v1"
                   : source.provider === "gemini"
                     ? "https://generativelanguage.googleapis.com/v1beta/openai/"
-                    : "https://host/v1"
+                    : "http(s)://host:port/v1"
               }
+              aria-describedby={
+                isLocal || source.provider === "custom"
+                  ? `base-url-hint-${which}`
+                  : undefined
+              }
+              autoCorrect="off"
+              autoCapitalize="none"
               spellCheck={false}
             />
-            {isLocal && (
-              <div className={styles.urlHint}>
+            {(isLocal || source.provider === "custom") && (
+              <div id={`base-url-hint-${which}`} className={styles.urlHint}>
                 {(() => {
-                  const d = describeLmStudioBaseUrl(source.baseUrl || "");
+                  const d = isLocal
+                    ? describeLmStudioBaseUrl(source.baseUrl || "")
+                    : describeCustomBaseUrl(source.baseUrl || "");
                   return (
                     <>
-                      <span className={styles.urlNorm}>→ {d.normalized}</span>
+                      {d.normalized && (
+                        <span className={styles.urlNorm}>→ {d.normalized}</span>
+                      )}
                       {d.tips.slice(0, 2).map((t, i) => (
                         <span key={`tip-${i}`} className={styles.urlTip}>
                           {t}
@@ -2211,9 +2678,183 @@ export default function Home() {
       ? sourceLabel(sourceA.provider, sourceA.model)
       : `A: ${sourceLabel(sourceA.provider, sourceA.model)}  ·  B: ${sourceLabel(sourceB.provider, sourceB.model)}`;
 
+  const renderWindowModelSelector = (which: "a" | "b") => {
+    const source = which === "a" ? sourceA : sourceB;
+    const runtime = which === "a" ? runtimeA : runtimeB;
+    const personality = which === "a" ? personalityA : personalityB;
+    const setPersonality = which === "a" ? setPersonalityA : setPersonalityB;
+    const isLocal = isLmStudio(source.provider);
+    const cacheKey = `${source.provider}::${(source.baseUrl || "").trim()}`;
+    const cachedDetails = catalogCache[cacheKey] || [];
+    const details: ModelRow[] =
+      runtime.modelDetails.length > 0
+        ? runtime.modelDetails
+        : runtime.models.length > 0
+          ? runtime.models.map((id) => ({
+              id,
+              loaded: undefined as boolean | undefined,
+            }))
+          : cachedDetails;
+
+    const fallbackOptions: ModelRow[] = [];
+    if (details.length === 0) {
+      if (source.model) {
+        fallbackOptions.push({ id: source.model });
+      }
+      const def = PROVIDER_META[source.provider].defaultModel;
+      if (def && !fallbackOptions.some((o) => o.id === def)) {
+        fallbackOptions.push({ id: def });
+      }
+      if (fallbackOptions.length === 0) {
+        fallbackOptions.push({ id: "" });
+      }
+    }
+    const selectOptions = details.length > 0 ? details : fallbackOptions;
+
+    return (
+      <div
+        className={`${styles.windowModelCard} ${
+          which === "a" ? styles.windowModelCardA : styles.windowModelCardB
+        }`}
+      >
+        <div className={styles.windowModelHead}>
+          <span className={which === "a" ? styles.badgeA : styles.badgeB}>
+            {which.toUpperCase()}
+          </span>
+          <select
+            aria-label={`Session ${which.toUpperCase()} provider`}
+            className={styles.windowProviderSelect}
+            value={source.provider}
+            disabled={busy}
+            onChange={(e) => {
+              const provider = e.target.value as ProviderId;
+              updateSource(which, {
+                provider,
+                model: isLmStudio(provider)
+                  ? source.provider === "lmstudio" && source.model.trim()
+                    ? source.model
+                    : ""
+                  : PROVIDER_META[provider].defaultModel,
+                baseUrl: isLmStudio(provider)
+                  ? source.baseUrl || ""
+                  : provider === "custom"
+                    ? source.baseUrl
+                    : "",
+                label: undefined,
+              });
+              const nextKey = `${provider}::${(
+                isLmStudio(provider)
+                  ? source.baseUrl || ""
+                  : provider === "custom"
+                    ? source.baseUrl || ""
+                    : ""
+              ).trim()}`;
+              if (!catalogCache[nextKey]?.length) {
+                setTimeout(() => void fetchModels(which), 0);
+              }
+            }}
+          >
+            {(Object.keys(PROVIDER_META) as ProviderId[]).map((id) => (
+              <option key={id} value={id}>
+                {PROVIDER_META[id].name}
+              </option>
+            ))}
+          </select>
+          <span
+            className={`${styles.conn} ${connClass(runtime.conn)}`}
+            title="Connection status"
+          >
+            <span className={styles.connDot} />
+            {source.model
+              ? runtime.conn === "ok"
+                ? "Ready"
+                : "Set"
+              : connLabel(runtime.conn)}
+          </span>
+        </div>
+        <div className={styles.windowModelRow}>
+          <select
+            aria-label={`Session ${which.toUpperCase()} model`}
+            className={styles.windowModelSelect}
+            disabled={busy}
+            value={(() => {
+              if (source.model && selectOptions.some((m) => m.id === source.model)) {
+                return source.model;
+              }
+              const loadedIds = selectOptions
+                .filter((m) => m.loaded === true)
+                .map((m) => m.id);
+              let preferred = source.model;
+              if (isLocal && loadedIds.length > 0) {
+                preferred =
+                  runtime.defaultModelId &&
+                  loadedIds.includes(runtime.defaultModelId)
+                    ? runtime.defaultModelId
+                    : loadedIds[0];
+              } else if (
+                runtime.defaultModelId &&
+                selectOptions.some((m) => m.id === runtime.defaultModelId)
+              ) {
+                preferred = runtime.defaultModelId;
+              }
+              return safeSelectValue(selectOptions, preferred);
+            })()}
+            onChange={(e) => updateSource(which, { model: e.target.value })}
+          >
+            {selectOptions.map((m) => (
+              <option key={m.id || "__empty__"} value={m.id}>
+                {m.id === ""
+                  ? runtime.conn === "loading"
+                    ? "Scanning available models…"
+                    : isLocal
+                      ? "auto (loaded model) — click Scan"
+                      : "Click Scan to load models"
+                  : m.loaded === true
+                    ? `● ${shortModel(m.id)} (loaded)`
+                    : m.loaded === false
+                      ? `○ ${shortModel(m.id)}`
+                      : shortModel(m.id)}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label={`Session ${which.toUpperCase()} personality`}
+            className={styles.windowPersonalitySelect}
+            disabled={busy}
+            value={personality}
+            onChange={(e) => setPersonality(e.target.value as PersonalityId)}
+          >
+            {PERSONALITIES.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className={`${styles.iconBtn} ${styles.scanBtn}`}
+            onClick={() => void fetchModels(which)}
+            disabled={runtime.conn === "loading" || busy}
+            title={`Scan models for Session ${which.toUpperCase()}`}
+          >
+            {runtime.conn === "loading"
+              ? "…"
+              : runtime.conn === "error"
+                ? "Retry"
+                : "Scan"}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className={styles.shell}>
-      <aside className={styles.sidebar}>
+    <div className={`${styles.shell} ${styles.lcarsShell}`} data-theme="lcars">
+      <aside
+        className={`${styles.sidebar} ${
+          sidebarOpenMobile ? styles.sidebarOpen : ""
+        }`}
+      >
         <div className={styles.brand}>
           <div className={styles.brandLeft}>
             {editingName ? (
@@ -2284,27 +2925,6 @@ export default function Home() {
         </div>
         <HostStatusBar />
 
-        <div className={styles.modeToggle}>
-          <button
-            type="button"
-            className={`${styles.modeBtn} ${
-              mode === "single" ? styles.modeBtnActive : ""
-            }`}
-            onClick={() => setMode("single")}
-          >
-            Single
-          </button>
-          <button
-            type="button"
-            className={`${styles.modeBtn} ${
-              mode === "ab" ? styles.modeBtnActive : ""
-            }`}
-            onClick={() => setMode("ab")}
-          >
-            A/B Test
-          </button>
-        </div>
-
         <div className={styles.section}>
           <div className={styles.sectionTitle}>
             <span>Response speed</span>
@@ -2332,29 +2952,21 @@ export default function Home() {
             </button>
           </div>
           <p className={styles.hint}>
-            {fastMode ? (
-              <>
-                <strong>Fast:</strong> no chain-of-thought, max{" "}
-                {FAST_DEFAULTS.maxTokens} tokens (raise in Max tokens for long
-                memos), short history. Qwen gets <code>/no_think</code>.
-              </>
-            ) : (
-              <>
-                <strong>Thinking:</strong> full CoT, max{" "}
-                {FAST_DEFAULTS.thinkingMaxTokens} tokens (can take minutes). Use
-                for hard analysis.
-              </>
-            )}
-          </p>
-          <p className={styles.hint}>
-            LM Studio tip: for chat, set context to <strong>8k–32k</strong>, not
-            200k. Huge n_ctx still taxes Metal KV cache even on short prompts.
-            Keep GPU offload at max.
+            {fastMode
+              ? `Fast: no CoT, max ${FAST_DEFAULTS.maxTokens} tokens.`
+              : `Thinking: full CoT, max ${FAST_DEFAULTS.thinkingMaxTokens} tokens.`}
           </p>
         </div>
 
-        {renderSourceEditor("a")}
-        {mode === "ab" && renderSourceEditor("b")}
+        <details className={styles.advancedDetails}>
+          <summary className={styles.advancedSummary}>
+            Advanced Source A{(mode === "ab" || mode === "autopilot") ? " / B" : ""} Settings
+          </summary>
+          <div className={styles.advancedBody}>
+            {renderSourceEditor("a")}
+            {(mode === "ab" || mode === "autopilot") && renderSourceEditor("b")}
+          </div>
+        </details>
 
         <div className={styles.section}>
           <div className={styles.sectionTitle}>Base system prompt</div>
@@ -2365,10 +2977,6 @@ export default function Home() {
               onChange={(e) => setSystemPrompt(e.target.value)}
             />
           </div>
-          <p className={styles.hint}>
-            Combined with each source&apos;s personality on every send (Random each
-            message re-rolls like Dialectic Arena 🎲).
-          </p>
         </div>
 
         {history.length > 0 && (
@@ -2416,7 +3024,13 @@ export default function Home() {
       <main className={styles.main}>
         <div className={styles.topbar}>
           <div className={styles.topbarMeta}>
-            <h2>{mode === "single" ? "Chat" : "Side-by-side A/B"}</h2>
+            <h2>
+              {mode === "single"
+                ? "LCARS Chat"
+                : mode === "ab"
+                  ? "LCARS A/B Compare"
+                  : "LCARS Debate A↔B"}
+            </h2>
             <div className={styles.topbarSub}>{topSub}</div>
             {(liveGen || sessionTokenTotals.total > 0) && (
               <div
@@ -2486,6 +3100,56 @@ export default function Home() {
               </div>
             )}
           </div>
+          <div
+            className={styles.mainModeBar}
+            role="toolbar"
+            aria-label="Workspace mode and theme"
+          >
+            <div className={styles.mainModeGroup} role="group" aria-label="Chat mode">
+              <button
+                type="button"
+                className={`${styles.mainModeBtn} ${
+                  mode === "single" ? styles.mainModeBtnActive : ""
+                }`}
+                aria-pressed={mode === "single"}
+                disabled={autopilotRunning}
+                onClick={() => setMode("single")}
+              >
+                Single
+              </button>
+              <button
+                type="button"
+                className={`${styles.mainModeBtn} ${
+                  mode === "ab" ? styles.mainModeBtnActive : ""
+                }`}
+                aria-pressed={mode === "ab"}
+                disabled={autopilotRunning}
+                onClick={() => setMode("ab")}
+              >
+                A/B
+              </button>
+              <button
+                type="button"
+                className={`${styles.mainModeBtn} ${
+                  mode === "autopilot" ? styles.mainModeBtnActive : ""
+                }`}
+                aria-pressed={mode === "autopilot"}
+                disabled={autopilotRunning}
+                onClick={() => setMode("autopilot")}
+                title="Run Session A vs Session B in back-and-forth debate"
+              >
+                Debate
+              </button>
+            </div>
+            <button
+              type="button"
+              className={styles.mobileSourcesBtn}
+              aria-expanded={sidebarOpenMobile}
+              onClick={() => setSidebarOpenMobile((v) => !v)}
+            >
+              {sidebarOpenMobile ? "Hide Panel" : "Panel"}
+            </button>
+          </div>
           <div className={styles.topActions}>
             <ApiKeysButton
               configuredCount={configuredKeysCount}
@@ -2498,14 +3162,14 @@ export default function Home() {
               title="List models from active source(s). Safe to retry after errors."
               onClick={() => {
                 void fetchModels("a");
-                if (mode === "ab") void fetchModels("b");
+                if (mode === "ab" || mode === "autopilot") void fetchModels("b");
               }}
             >
               {runtimeA.conn === "loading" ||
-              (mode === "ab" && runtimeB.conn === "loading")
+              ((mode === "ab" || mode === "autopilot") && runtimeB.conn === "loading")
                 ? "Scanning…"
                 : runtimeA.conn === "error" ||
-                    (mode === "ab" && runtimeB.conn === "error")
+                    ((mode === "ab" || mode === "autopilot") && runtimeB.conn === "error")
                   ? "Retry scan"
                   : "Scan models"}
             </button>
@@ -2534,65 +3198,154 @@ export default function Home() {
           </div>
         </div>
 
+        <section
+          className={styles.modelWindowBar}
+          aria-label="Active model selection above chat window"
+        >
+          <div
+            className={
+              mode === "single"
+                ? styles.modelWindowSingle
+                : styles.modelWindowGrid
+            }
+          >
+            {renderWindowModelSelector("a")}
+            {(mode === "ab" || mode === "autopilot") &&
+              renderWindowModelSelector("b")}
+          </div>
+        </section>
+
+        {mode === "autopilot" && (
+          <section
+            className={styles.autopilotBar}
+            aria-label="Debate session controls"
+          >
+            <div className={styles.autopilotControls}>
+              <label className={styles.autopilotField}>
+                <span>Iterations</span>
+                <select
+                  value={autopilotTurns}
+                  disabled={autopilotRunning}
+                  onChange={(e) => setAutopilotTurns(Number(e.target.value))}
+                >
+                  <option value={0}>∞ Until Stopped</option>
+                  {[4, 6, 8, 10, 12, 20].map((n) => (
+                    <option key={n} value={n}>
+                      {n} turns
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={styles.autopilotField}>
+                <span>Pace</span>
+                <select
+                  value={autopilotDelayMs}
+                  disabled={autopilotRunning}
+                  onChange={(e) => setAutopilotDelayMs(Number(e.target.value))}
+                >
+                  <option value={300}>Fast (0.3s)</option>
+                  <option value={800}>Normal (0.8s)</option>
+                  <option value={2000}>Readable (2s)</option>
+                </select>
+              </label>
+              {autopilotProgress && (
+                <span className={styles.autopilotStatusPill} role="status">
+                  Turn {autopilotProgress.turn}
+                  {autopilotProgress.total ? `/${autopilotProgress.total}` : "/∞"} · Session{" "}
+                  {autopilotProgress.speaker.toUpperCase()}
+                </span>
+              )}
+            </div>
+            <div className={styles.autopilotActions}>
+              {autopilotRunning ? (
+                <button
+                  type="button"
+                  className={styles.autopilotStopBtn}
+                  onClick={stopAutopilot}
+                >
+                  Stop Debate
+                </button>
+              ) : (
+                messages.some((m) => m.kind === "autopilot") && (
+                  <button
+                    type="button"
+                    className={styles.ghostBtn}
+                    disabled={busy}
+                    onClick={() => void runAutopilot("", 2)}
+                    title="Run 2 more back-and-forth turns"
+                  >
+                    Continue +2
+                  </button>
+                )
+              )}
+              <button
+                type="button"
+                className={styles.ghostBtn}
+                disabled={!messages.length}
+                onClick={() => void copyCapturedTranscript()}
+                title="Copy captured conversation as Markdown"
+              >
+                {captureCopied ? "Copied!" : "Copy Transcript"}
+              </button>
+              <button
+                type="button"
+                className={styles.ghostBtn}
+                disabled={!messages.length}
+                onClick={downloadCapturedTranscript}
+                title="Download captured conversation (.md)"
+              >
+                Capture .md
+              </button>
+            </div>
+          </section>
+        )}
+
         <div className={styles.chatArea}>
           {messages.length === 0 ? (
             <div className={styles.empty}>
-              <h3>Ready when your sources are</h3>
+              <div className={styles.lcarsStandbyBadge}>LCARS ONLINE</div>
+              <h3>
+                {mode === "single"
+                  ? "Select a model above and enter a prompt"
+                  : mode === "ab"
+                    ? "Select two models above to compare side-by-side"
+                    : "Window A vs Window B — Debate Stage"}
+              </h3>
               <p>
-                {displayName} discovers live models from LM Studio and commercial
-                APIs instead of guessing. Confirm the green Connected badge, then
-                send — or open{" "}
-                <button
-                  type="button"
-                  className={styles.linkish}
-                  onClick={() => setHelpOpen(true)}
-                >
-                  Help
-                </button>{" "}
-                in the top right for a full tour.
+                {mode === "single"
+                  ? "Attach PDF, DOCX, text, images, audio, or video directly in the composer."
+                  : mode === "ab"
+                    ? "Pick any two providers or models above and send once to benchmark both."
+                    : "Enter a debate topic below or pick a starter — Session A and Session B will debate back and forth until stopped or iteration limit."}
               </p>
-              <ul className={styles.emptySteps}>
-                <li>
-                  <strong>1.</strong> Click{" "}
-                  <button
-                    type="button"
-                    className={styles.linkish}
-                    onClick={() => setApiConfigOpen(true)}
-                  >
-                    API keys
-                  </button>{" "}
-                  (top bar) for Grok, OpenAI, LM Studio, etc.
-                </li>
-                <li>
-                  <strong>2.</strong> Connect a model (prefer ● loaded in LM Studio)
-                </li>
-                <li>
-                  <strong>3.</strong> Attach PDF / DOCX / text / images / audio / video
-                </li>
-                <li>
-                  <strong>4.</strong> Send — Single mode by default; start/finish times logged
-                </li>
-              </ul>
-              <div className={styles.modalityBox}>
-                <div className={styles.modalityTitle}>Modality cheat sheet</div>
-                <p className={styles.hint}>
-                  <strong>Images:</strong> LM Studio VLMs (Qwen VLM), Grok vision,
-                  OpenAI, Gemini.
-                  <br />
-                  <strong>Audio:</strong> Best on <strong>Gemini</strong> &amp; OpenAI
-                  audio models; local LM Studio usually needs a separate ASR path.
-                  <br />
-                  <strong>Video:</strong> Best on <strong>Gemini</strong> omni models.
-                  Local chat servers typically do <em>not</em> natively understand video.
-                </p>
-                <p className={styles.hint}>
-                  Active source ({sourceA.provider}):{" "}
-                  {MODALITY_SUPPORT[sourceA.provider]?.note || "—"}
-                </p>
-              </div>
+              {mode === "autopilot" && (
+                <div className={styles.autopilotStarters}>
+                  <div className={styles.starterChips}>
+                    {[
+                      "Debate whether local open-weights models will beat cloud frontier models by 2027.",
+                      "Debate the best architecture for an autonomous Starfleet bridge diagnostic AI.",
+                      "Socratic debate: What makes an AI interface genuinely humane?",
+                    ].map((topic) => (
+                      <button
+                        key={topic}
+                        type="button"
+                        className={styles.starterChip}
+                        disabled={busy}
+                        onClick={() => setInput(topic)}
+                      >
+                        {topic}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
-            <div className={styles.messages}>
+            <div
+              className={`${styles.messages} ${
+                mode === "autopilot" ? styles.messagesDebate : ""
+              }`}
+            >
               {messages.map((m) => {
                 if (m.kind === "user") {
                   return (
@@ -2655,6 +3408,74 @@ export default function Home() {
                           m.thinkingActive
                             ? "Model is thinking…"
                             : streaming
+                              ? "Streaming…"
+                              : "No output yet"
+                        }
+                      />
+                      <TimingStrip timing={m.timing} />
+                    </div>
+                  );
+                }
+
+                if (m.kind === "autopilot") {
+                  return (
+                    <div
+                      key={m.id}
+                      className={`${styles.autopilotTurn} ${
+                        m.speaker === "a"
+                          ? styles.autopilotTurnA
+                          : styles.autopilotTurnB
+                      }`}
+                    >
+                      <div className={styles.autopilotTurnHeader}>
+                        <div className={styles.autopilotTurnWho}>
+                          <span
+                            className={
+                              m.speaker === "a" ? styles.badgeA : styles.badgeB
+                            }
+                          >
+                            {m.speaker.toUpperCase()}
+                          </span>
+                          <strong>
+                            Turn {m.turn}
+                            {m.totalTurns ? `/${m.totalTurns}` : ""} · Window{" "}
+                            {m.speaker.toUpperCase()}
+                          </strong>
+                          <span className={styles.metric}>
+                            {shortModel(m.model)}
+                          </span>
+                          <span className={styles.metric}>{m.label}</span>
+                        </div>
+                        <div className={styles.metrics}>
+                          {m.timing?.ttftMs != null && (
+                            <span className={styles.metric}>
+                              TTFT {formatMs(m.timing.ttftMs)}
+                            </span>
+                          )}
+                          {m.timing?.durationMs != null && (
+                            <span className={styles.metric}>
+                              {formatMs(m.timing.durationMs)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {m.error ? (
+                        <div className={styles.abBodyError}>{m.error}</div>
+                      ) : (
+                        <ThinkingBlock
+                          thinking={m.thinking || ""}
+                          active={Boolean(m.thinkingActive)}
+                          defaultOpen={Boolean(m.thinkingActive)}
+                        />
+                      )}
+                      <CopyBox
+                        text={m.error ? m.error : m.content || ""}
+                        label={`Turn ${m.turn} · Session ${m.speaker.toUpperCase()}`}
+                        streaming={!m.error && Boolean(m.loading)}
+                        placeholder={
+                          m.thinkingActive
+                            ? "Thinking…"
+                            : m.loading
                               ? "Streaming…"
                               : "No output yet"
                         }
@@ -2864,14 +3685,30 @@ export default function Home() {
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              className={styles.sendBtn}
-              onClick={() => void send()}
-              disabled={!canSend}
-            >
-              {busy ? "Running…" : mode === "ab" ? "Compare" : "Send"}
-            </button>
+            {autopilotRunning ? (
+              <button
+                type="button"
+                className={`${styles.sendBtn} ${styles.sendBtnStop}`}
+                onClick={stopAutopilot}
+              >
+                Stop
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={styles.sendBtn}
+                onClick={() => void send()}
+                disabled={!canSend}
+              >
+                {busy
+                  ? "Running…"
+                  : mode === "ab"
+                    ? "Compare"
+                    : mode === "autopilot"
+                      ? "Start Debate"
+                      : "Send"}
+              </button>
+            )}
           </div>
         </div>
       </main>

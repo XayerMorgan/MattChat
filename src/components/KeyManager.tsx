@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import {
+  describeCustomBaseUrl,
+  describeLmStudioBaseUrl,
+  normalizeOpenAIBaseUrl,
+} from "@/lib/providers";
 import styles from "./KeyManager.module.css";
 
 type KeySlotPublic = {
@@ -312,15 +317,6 @@ export function KeyManager({
         >
           Reload
         </button>
-        {panelOnly && (
-          <button
-            type="button"
-            className={styles.secondary}
-            onClick={() => setOpen(false)}
-          >
-            Close
-          </button>
-        )}
       </div>
       {globalMsg && <p className={styles.msg}>{globalMsg}</p>}
 
@@ -392,16 +388,66 @@ export function KeyManager({
 
             <label className={styles.label}>
               Base URL
+              {(slot.id === "lmstudio" || slot.id === "custom") && (
+                <span className={styles.subLabel}>
+                  {" "}
+                  ({slot.id === "lmstudio" ? "LM Studio server" : "OpenAI-compatible / CORS server"})
+                </span>
+              )}
               <input
                 type="text"
+                autoCorrect="off"
+                autoCapitalize="none"
                 spellCheck={false}
-                placeholder={slot.defaultBaseUrl || "https://…/v1"}
+                placeholder={
+                  slot.id === "custom"
+                    ? "http(s)://host:port/v1 (e.g. http://parley.doit.txstate.edu:1234/v1)"
+                    : slot.defaultBaseUrl || "https://…/v1"
+                }
                 value={draft.baseUrl}
                 onChange={(e) => setDraft(slot.id, { baseUrl: e.target.value })}
+                onBlur={() => {
+                  if (
+                    (slot.id === "lmstudio" || slot.id === "custom") &&
+                    draft.baseUrl.trim()
+                  ) {
+                    const n = normalizeOpenAIBaseUrl(draft.baseUrl);
+                    if (n && n !== draft.baseUrl) {
+                      setDraft(slot.id, { baseUrl: n });
+                    }
+                  }
+                }}
                 onKeyDown={(e) => handleInputKeyDown(e, slot.id)}
+                aria-describedby={
+                  slot.id === "lmstudio" || slot.id === "custom"
+                    ? `key-base-url-hint-${slot.id}`
+                    : undefined
+                }
                 disabled={busy}
               />
             </label>
+            {(slot.id === "lmstudio" || slot.id === "custom") && (
+              <div id={`key-base-url-hint-${slot.id}`} className={styles.urlHint}>
+                {(() => {
+                  const d =
+                    slot.id === "lmstudio"
+                      ? describeLmStudioBaseUrl(draft.baseUrl || "")
+                      : describeCustomBaseUrl(draft.baseUrl || "");
+                  return (
+                    <>
+                      {d.normalized && (
+                        <span className={styles.urlNorm}>→ {d.normalized}</span>
+                      )}
+                      {d.tips.map((t, i) => (
+                        <span key={`tip-${i}`} className={styles.urlTip}>
+                          {t}
+                        </span>
+                      ))}
+                    </>
+                  );
+                })()}
+              </div>
+            )}
 
             <label className={styles.label}>
               Label (optional)

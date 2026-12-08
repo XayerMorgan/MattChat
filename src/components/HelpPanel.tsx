@@ -113,6 +113,31 @@ const SECTIONS: Section[] = [
             etc.).
           </li>
         </ul>
+        <p style={{ marginTop: "10px", marginBottom: "4px" }}>
+          <strong>🌐 Formatting LM Studio &amp; CORS server URLs</strong>
+        </p>
+        <ul>
+          <li>
+            Use <code>http://host:port/v1</code> (e.g.{" "}
+            <code>http://parley.doit.txstate.edu:1234/v1</code>) or{" "}
+            <code>https://host/v1</code>. Bare <code>host:port</code>{" "}
+            auto-expands to <code>/v1</code> on blur.
+          </li>
+          <li>
+            Do not append <code>/chat/completions</code> or double{" "}
+            <code>/v1/v1</code>, and use <code>http://</code> (not{" "}
+            <code>https://</code>) for plain HTTP local servers.
+          </li>
+          <li>
+            <strong>CORS servers:</strong> MattChat proxies requests through its
+            Next.js backend, so the MattChat host must be able to reach the
+            server IP/hostname. If browsers also connect directly, enable CORS
+            on the target server (LM Studio:{" "}
+            <em>Developer → Server Settings → Enable CORS</em> +{" "}
+            <em>Serve on Local Network</em>; vLLM: <code>--allowed-origins &quot;*&quot;</code>;
+            Ollama: <code>OLLAMA_ORIGINS=&quot;*&quot;</code>).
+          </li>
+        </ul>
       </>
     ),
   },

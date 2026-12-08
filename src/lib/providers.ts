@@ -161,37 +161,52 @@ export function normalizeOpenAIBaseUrl(url: string): string {
   return u;
 }
 
-/** Soft validation for LM Studio base URLs (client tip text). */
-export function describeLmStudioBaseUrl(url: string): {
+export type BaseUrlDescription = {
   normalized: string;
   ok: boolean;
   tips: string[];
-} {
+};
+
+function describeOpenAIBaseUrlCommon(
+  url: string,
+  opts: {
+    emptyNormalized: string;
+    emptyTips: string[];
+    invalidTip: string;
+    isLmStudio: boolean;
+  }
+): BaseUrlDescription {
   const tips: string[] = [];
   const normalized = normalizeOpenAIBaseUrl(url || "");
   if (!normalized) {
     return {
-      normalized: "http://127.0.0.1:1234/v1",
+      normalized: opts.emptyNormalized,
       ok: false,
-      tips: ["Enter the LM Studio host, e.g. http://192.168.1.50:1234/v1"],
+      tips: opts.emptyTips,
     };
   }
   try {
     const u = new URL(normalized);
-    if (u.protocol === "https:") {
+    const path = u.pathname.replace(/\/+$/, "") || "/";
+    if (opts.isLmStudio && u.protocol === "https:") {
       tips.push("LM Studio’s local server is usually http:// not https://");
     }
-    if (!u.port && !isLocalBaseUrl(normalized)) {
-      tips.push("Remote LM Studio normally uses port 1234");
+    if (opts.isLmStudio && !u.port && !isLocalBaseUrl(normalized)) {
+      tips.push("Remote LM Studio normally uses port 1234 (e.g. :1234/v1)");
     }
-    if (u.pathname.replace(/\/+$/, "") !== "/v1") {
-      tips.push(`Path should end with /v1 (resolved: ${u.pathname || "/"})`);
+    if (!/(\/v1|\/v1beta\/openai|\/openai)$/i.test(path)) {
+      tips.push(`Path should end with /v1 (resolved: ${path})`);
     }
+    const origin = `${u.protocol}//${u.hostname}${u.port ? `:${u.port}` : ""}`;
     if (u.hostname === "localhost" || u.hostname === "127.0.0.1") {
-      tips.push("This is loopback — only reaches LM Studio on this Mac");
+      tips.push("Loopback — only reaches a server on this machine");
+    } else if (opts.isLmStudio) {
+      tips.push(
+        `Remote origin ${origin} — MattChat host must reach it (enable CORS + Serve on Local Network in LM Studio if shared)`
+      );
     } else {
       tips.push(
-        `Remote origin ${u.protocol}//${u.hostname}${u.port ? `:${u.port}` : ""} — MattChat server must reach this IP`
+        `Origin ${origin} — proxied by MattChat server; enable CORS on the target server if browser clients also connect`
       );
     }
     return { normalized, ok: tips.every((t) => !t.startsWith("Path")), tips };
@@ -199,9 +214,34 @@ export function describeLmStudioBaseUrl(url: string): {
     return {
       normalized,
       ok: false,
-      tips: ["Invalid URL — use http://IP:1234/v1"],
+      tips: [opts.invalidTip],
     };
   }
+}
+
+/** Soft validation for LM Studio base URLs (client tip text). */
+export function describeLmStudioBaseUrl(url: string): BaseUrlDescription {
+  return describeOpenAIBaseUrlCommon(url, {
+    emptyNormalized: "http://127.0.0.1:1234/v1",
+    emptyTips: [
+      "Format: http://host:1234/v1 (e.g. http://parley.doit.txstate.edu:1234/v1)",
+    ],
+    invalidTip: "Invalid URL — use http://host:1234/v1",
+    isLmStudio: true,
+  });
+}
+
+/** Soft validation & CORS formatting help for Custom OpenAI-compatible / CORS servers. */
+export function describeCustomBaseUrl(url: string): BaseUrlDescription {
+  return describeOpenAIBaseUrlCommon(url, {
+    emptyNormalized: "",
+    emptyTips: [
+      "Format: http(s)://host:port/v1 (e.g. http://parley.doit.txstate.edu:1234/v1 or https://host/v1)",
+      "CORS servers: bare host:port auto-expands to /v1; enable CORS on the server for direct browser access",
+    ],
+    invalidTip: "Invalid URL — use http(s)://host:port/v1 (no trailing /chat/completions)",
+    isLmStudio: false,
+  });
 }
 
 export function displayModelName(id: string): string {
