@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./page.module.css";
 import {
+  DEFAULT_LM_STUDIO_BASE_URL,
   PROVIDER_META,
   describeCustomBaseUrl,
   describeLmStudioBaseUrl,
@@ -45,6 +46,15 @@ import {
   type QueryMetric,
   type TranscriptMessage,
 } from "@/lib/sessionMetrics";
+import {
+  aggregateDebateMarkdown,
+  buildAbRefereeMessages,
+  buildConsolidatedAbReportMarkdown,
+  buildRefereeMessages,
+  computeSpeedBasis,
+  parseRefereeWinner,
+  type SideTokenStats,
+} from "@/lib/debate";
 import { ThinkingBlock } from "@/components/ThinkingBlock";
 import { TimingCompare, TimingStrip } from "@/components/TimingStrip";
 import { ApiKeysButton, KeyManager } from "@/components/KeyManager";
@@ -100,6 +110,18 @@ type UiMessage =
       a: PaneState;
       b: PaneState;
       winner?: "a" | "b" | "tie";
+      abVerdict?: {
+        sourceLabel: string;
+        model: string;
+        criteria?: string;
+        winner?: "a" | "b" | "tie";
+        content: string;
+        thinking?: string;
+        thinkingActive?: boolean;
+        error?: string;
+        loading: boolean;
+        timing?: TimingStamp;
+      };
     }
   | {
       id: string;
@@ -114,7 +136,23 @@ type UiMessage =
       model: string;
       error?: string;
       loading: boolean;
+      tokens?: SideTokenStats;
       timing?: TimingStamp;
+    }
+  | {
+      id: string;
+      kind: "referee";
+      sourceLabel: string;
+      model: string;
+      criteria?: string;
+      winner?: "a" | "b" | "tie";
+      content: string;
+      thinking?: string;
+      thinkingActive?: boolean;
+      error?: string;
+      loading: boolean;
+      timing?: TimingStamp;
+      aggregatedMarkdown?: string;
     };
 
 type PaneState = {
@@ -123,10 +161,13 @@ type PaneState = {
   thinkingActive?: boolean;
   label: string;
   model: string;
+  provider?: string;
+  personality?: string;
   latencyMs?: number;
   ttftMs?: number | null;
   error?: string;
   loading: boolean;
+  tokens?: SideTokenStats;
   timing?: TimingStamp;
 };
 
@@ -214,7 +255,7 @@ const defaultSource = (provider: ProviderId): SourceConfig => ({
     provider === "lmstudio"
       ? DEFAULT_LM_MODEL
       : PROVIDER_META[provider].defaultModel,
-  baseUrl: "",
+  baseUrl: provider === "lmstudio" ? DEFAULT_LM_STUDIO_BASE_URL : "",
   temperature: FAST_DEFAULTS.temperature,
   enableThinking: FAST_DEFAULTS.enableThinking,
   maxTokens: FAST_DEFAULTS.maxTokens,
@@ -266,7 +307,7 @@ export default function Home() {
     defaultSource("lmstudio")
   );
   const [sourceB, setSourceB] = useState<SourceConfig>(() =>
-    defaultSource("xai")
+    defaultSource("lmstudio")
   );
   const [systemPrompt, setSystemPrompt] = useState(
     "You are a helpful assistant. Be accurate and brief."
@@ -302,7 +343,9 @@ export default function Home() {
   const [sessionMetrics, setSessionMetrics] = useState<QueryMetric[]>([]);
   const [liveGen, setLiveGen] = useState<LiveGenStats | null>(null);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
-  const [autopilotTurns, setAutopilotTurns] = useState(0); // 0 = ∞ Until Stopped
+  const [autopilotRounds, setAutopilotRounds] = useState(3); // 0 = ∞ Until Stopped; N rounds = N*2 turns
+  const [autopilotCustomMode, setAutopilotCustomMode] = useState(false);
+  const [autoJudgeDebate, setAutoJudgeDebate] = useState(true);
   const [autopilotDelayMs, setAutopilotDelayMs] = useState(800);
   const [autopilotRunning, setAutopilotRunning] = useState(false);
   const [autopilotProgress, setAutopilotProgress] = useState<{
@@ -311,7 +354,20 @@ export default function Home() {
     speaker: "a" | "b";
   } | null>(null);
   const [captureCopied, setCaptureCopied] = useState(false);
+  const [refereeTarget, setRefereeTarget] = useState<"a" | "b" | "custom">("a");
+  const [sourceReferee, setSourceReferee] = useState<SourceConfig>(() =>
+    defaultSource("lmstudio")
+  );
+  const [refereeCriteria, setRefereeCriteria] = useState("");
+  const [refereeRunning, setRefereeRunning] = useState(false);
+  const [refereeScanning, setRefereeScanning] = useState(false);
+  const [refereeScanNote, setRefereeScanNote] = useState("");
   const autopilotAbortRef = useRef(false);
+  const autoJudgePendingRef = useRef(false);
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -356,6 +412,23 @@ export default function Home() {
       withUsage,
       queries: sessionMetrics.length,
     };
+  }, [sessionMetrics]);
+
+  const sessionSideTotals = useMemo(() => {
+    const a = { out: 0, thinking: 0, total: 0, queries: 0 };
+    const b = { out: 0, thinking: 0, total: 0, queries: 0 };
+    for (const m of sessionMetrics) {
+      const target = m.pane === "a" ? a : m.pane === "b" ? b : null;
+      if (!target) continue;
+      target.queries += 1;
+      const outTok = m.completionTokens ?? 0;
+      const thinkTok = m.reasoningTokens ?? 0;
+      const totTok = m.totalTokens ?? outTok + thinkTok;
+      target.out += outTok;
+      target.thinking += thinkTok;
+      target.total += totTok;
+    }
+    return { a, b };
   }, [sessionMetrics]);
 
   const pushLiveGen = useCallback(
@@ -469,7 +542,9 @@ export default function Home() {
         if (typeof parsed.customPersonalityB === "string") setCustomPersonalityB(parsed.customPersonalityB);
         if (typeof parsed.fastMode === "boolean") setFastMode(parsed.fastMode);
         if (typeof parsed.clientName === "string" && parsed.clientName.trim()) {
-          const n = parsed.clientName.trim().slice(0, 48);
+          const rawName = parsed.clientName.trim().slice(0, 48);
+          const n =
+            rawName.toLowerCase() === "catchat" ? DEFAULT_CLIENT_NAME : rawName;
           setClientName(n);
           setNameDraft(n);
         }
@@ -1187,7 +1262,9 @@ export default function Home() {
   };
 
   const hasAbInSession =
-    messages.some((m) => m.kind === "ab" || m.kind === "autopilot") ||
+    messages.some(
+      (m) => m.kind === "ab" || m.kind === "autopilot" || m.kind === "referee"
+    ) ||
     sessionMetrics.some((m) => m.mode === "ab" || m.mode === "autopilot") ||
     history.length > 0;
 
@@ -1274,42 +1351,738 @@ export default function Home() {
 
   const stopAutopilot = useCallback(() => {
     autopilotAbortRef.current = true;
+    autoJudgePendingRef.current = true;
     abortRef.current?.abort();
     setAutopilotRunning(false);
     setAutopilotProgress(null);
     setBusy(false);
     busyRef.current = false;
-    setStatus("Autopilot stopped — conversation captured.");
+    setStatus("Debate stopped — judging completed rounds…");
   }, []);
 
+  const aggregateDebate = useCallback(
+    (includeVerdict = true) => {
+      const currentMsgs = messagesRef.current;
+      const topicMsg = currentMsgs.find(
+        (m): m is Extract<UiMessage, { kind: "user" }> => m.kind === "user"
+      );
+      const turns = currentMsgs.filter(
+        (m): m is Extract<UiMessage, { kind: "autopilot" }> =>
+          m.kind === "autopilot"
+      );
+      const latestVerdict = includeVerdict
+        ? [...currentMsgs]
+            .reverse()
+            .find(
+              (m): m is Extract<UiMessage, { kind: "referee" }> =>
+                m.kind === "referee"
+            )
+        : undefined;
+
+      const persName = (id: PersonalityId, custom: string) => {
+        if (id === "custom") return custom.trim() ? "Custom" : "Custom (empty)";
+        return PERSONALITIES.find((p) => p.id === id)?.name || id;
+      };
+
+      return aggregateDebateMarkdown({
+        sessionId,
+        topic: topicMsg?.content,
+        sideA: {
+          provider: sourceA.provider,
+          model: sourceA.model,
+          personality: persName(personalityA, customPersonalityA),
+          label: sourceLabel(sourceA.provider, sourceA.model),
+        },
+        sideB: {
+          provider: sourceB.provider,
+          model: sourceB.model,
+          personality: persName(personalityB, customPersonalityB),
+          label: sourceLabel(sourceB.provider, sourceB.model),
+        },
+        turns: turns.map((t) => ({
+          turn: t.turn,
+          speaker: t.speaker,
+          label: t.label,
+          model: t.model,
+          content: t.content,
+          thinking: t.thinking,
+          error: t.error,
+          tokens: t.tokens,
+          timing: t.timing,
+        })),
+        sessionTotals: sessionSideTotals,
+        verdict: latestVerdict
+          ? {
+              sourceLabel: latestVerdict.sourceLabel,
+              model: latestVerdict.model,
+              criteria: latestVerdict.criteria,
+              winner: latestVerdict.winner,
+              content: latestVerdict.content,
+              thinking: latestVerdict.thinking,
+              error: latestVerdict.error,
+              timing: latestVerdict.timing,
+            }
+          : null,
+      });
+    },
+    [
+      messages,
+      sessionId,
+      sourceA,
+      sourceB,
+      personalityA,
+      personalityB,
+      customPersonalityA,
+      customPersonalityB,
+      sessionSideTotals,
+    ]
+  );
+
+  const buildAbReport = useCallback(
+    (abMsg: Extract<UiMessage, { kind: "ab" }>) => {
+      return buildConsolidatedAbReportMarkdown({
+        sessionId,
+        startIso: abMsg.startIso,
+        prompt: abMsg.prompt,
+        sideA: {
+          provider: abMsg.a.provider || sourceA.provider,
+          model: abMsg.a.model,
+          label: abMsg.a.label,
+          personality: abMsg.a.personality,
+          text: abMsg.a.text,
+          thinking: abMsg.a.thinking,
+          error: abMsg.a.error,
+          durationMs: abMsg.a.timing?.durationMs ?? abMsg.a.latencyMs,
+          ttftMs: abMsg.a.timing?.ttftMs ?? abMsg.a.ttftMs,
+          answerTtftMs: abMsg.a.timing?.answerTtftMs,
+          tokens: abMsg.a.tokens,
+        },
+        sideB: {
+          provider: abMsg.b.provider || sourceB.provider,
+          model: abMsg.b.model,
+          label: abMsg.b.label,
+          personality: abMsg.b.personality,
+          text: abMsg.b.text,
+          thinking: abMsg.b.thinking,
+          error: abMsg.b.error,
+          durationMs: abMsg.b.timing?.durationMs ?? abMsg.b.latencyMs,
+          ttftMs: abMsg.b.timing?.ttftMs ?? abMsg.b.ttftMs,
+          answerTtftMs: abMsg.b.timing?.answerTtftMs,
+          tokens: abMsg.b.tokens,
+        },
+        sessionTotals: sessionSideTotals,
+        humanVote: abMsg.winner,
+        verdict: abMsg.abVerdict
+          ? {
+              sourceLabel: abMsg.abVerdict.sourceLabel,
+              model: abMsg.abVerdict.model,
+              criteria: abMsg.abVerdict.criteria,
+              winner: abMsg.abVerdict.winner,
+              content: abMsg.abVerdict.content,
+              thinking: abMsg.abVerdict.thinking,
+              error: abMsg.abVerdict.error,
+              timing: abMsg.abVerdict.timing,
+            }
+          : null,
+      });
+    },
+    [sessionId, sourceA.provider, sourceB.provider, sessionSideTotals]
+  );
+
   const captureTranscriptMarkdown = useCallback(() => {
+    if (mode === "autopilot") {
+      return aggregateDebate(true);
+    }
     return messagesToMarkdown(messages as unknown as TranscriptMessage[], {
       sessionId,
       sessionNote: `Mode: ${mode} · Session A: ${sourceLabel(sourceA.provider, sourceA.model)} · Session B: ${sourceLabel(sourceB.provider, sourceB.model)}`,
     });
-  }, [messages, sessionId, mode, sourceA, sourceB]);
+  }, [mode, aggregateDebate, messages, sessionId, sourceA, sourceB]);
 
   const copyCapturedTranscript = useCallback(async () => {
     if (!messages.length) return;
     try {
       await navigator.clipboard.writeText(captureTranscriptMarkdown());
       setCaptureCopied(true);
-      setStatus("Captured conversation copied to clipboard.");
+      setStatus(
+        mode === "autopilot"
+          ? "Aggregated debate transcript copied to clipboard."
+          : "Captured conversation copied to clipboard."
+      );
       setTimeout(() => setCaptureCopied(false), 2000);
     } catch {
-      setStatus("Clipboard copy failed — use Capture .md instead.");
+      setStatus("Clipboard copy failed — use Aggregate .md instead.");
     }
-  }, [messages.length, captureTranscriptMarkdown]);
+  }, [messages.length, captureTranscriptMarkdown, mode]);
 
-  const downloadCapturedTranscript = useCallback(() => {
-    if (!messages.length) return;
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    downloadChatMarkdown(
-      `mattchat-autopilot-${stamp}.md`,
-      captureTranscriptMarkdown()
+  const downloadCapturedTranscript = useCallback(
+    (overrideMarkdown?: string) => {
+      const text = overrideMarkdown ?? captureTranscriptMarkdown();
+      if (!text.trim()) return;
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const prefix = mode === "autopilot" ? "mattchat-debate" : "mattchat-autopilot";
+      downloadChatMarkdown(`${prefix}-${stamp}.md`, text);
+      setStatus(
+        mode === "autopilot"
+          ? "Aggregated debate saved as a single Markdown file."
+          : "Captured conversation downloaded as Markdown."
+      );
+    },
+    [captureTranscriptMarkdown, mode]
+  );
+
+  const scanRefereeModels = useCallback(async () => {
+    if (busyRef.current || refereeScanning) return;
+    setRefereeScanning(true);
+    setRefereeScanNote("Scanning…");
+    try {
+      const res = await fetch("/api/models", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...mattchatHeaders(),
+        },
+        body: JSON.stringify({
+          provider: sourceReferee.provider,
+          baseUrl: sourceReferee.baseUrl || undefined,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        models?: string[];
+        defaultModelId?: string;
+        modelDetails?: Array<{ id: string; loaded?: boolean }>;
+      };
+      if (!res.ok || json.ok === false) {
+        setRefereeScanNote(json.error || `Scan failed (${res.status})`);
+        return;
+      }
+      const models = Array.isArray(json.models) ? json.models : [];
+      const details: ModelRow[] = Array.isArray(json.modelDetails)
+        ? json.modelDetails.map((m) => ({
+            id: m.id,
+            loaded: typeof m.loaded === "boolean" ? m.loaded : undefined,
+          }))
+        : models.map((id) => ({ id }));
+      const cacheKey = `${sourceReferee.provider}::${(sourceReferee.baseUrl || "").trim()}`;
+      setCatalogCache((prev) => ({ ...prev, [cacheKey]: details }));
+      if (!sourceReferee.model.trim() || !models.includes(sourceReferee.model)) {
+        const picked =
+          (json.defaultModelId && models.includes(json.defaultModelId)
+            ? json.defaultModelId
+            : models[0]) || sourceReferee.model;
+        if (picked) {
+          setSourceReferee((prev) => ({ ...prev, model: picked, label: undefined }));
+        }
+      }
+      setRefereeScanNote(
+        models.length ? `${models.length} model(s) ready` : "No models found"
+      );
+    } catch (err) {
+      setRefereeScanNote(err instanceof Error ? err.message : "Scan failed");
+    } finally {
+      setRefereeScanning(false);
+    }
+  }, [sourceReferee.provider, sourceReferee.baseUrl, sourceReferee.model, refereeScanning]);
+
+  const getRefereeCatalog = useCallback((): ModelRow[] => {
+    const refUrl = (sourceReferee.baseUrl || "").trim();
+    const directKey = `${sourceReferee.provider}::${refUrl}`;
+    if (catalogCache[directKey]?.length) return catalogCache[directKey];
+
+    if (sourceReferee.provider === "lmstudio") {
+      if (isLmStudio(sourceA.provider) && runtimeA.modelDetails.length) {
+        return runtimeA.modelDetails;
+      }
+      if (isLmStudio(sourceB.provider) && runtimeB.modelDetails.length) {
+        return runtimeB.modelDetails;
+      }
+      for (const [k, rows] of Object.entries(catalogCache)) {
+        if (k.startsWith("lmstudio::") && rows.length) return rows;
+      }
+    }
+    return [];
+  }, [
+    sourceReferee.provider,
+    sourceReferee.baseUrl,
+    catalogCache,
+    sourceA.provider,
+    sourceB.provider,
+    runtimeA.modelDetails,
+    runtimeB.modelDetails,
+  ]);
+
+  const resolveActiveRefereeSource = useCallback((): SourceConfig => {
+    if (refereeTarget === "a") return ensureLoadedLmModel("a");
+    if (refereeTarget === "b") return ensureLoadedLmModel("b");
+
+    let next = { ...sourceReferee };
+    if (isLmStudio(next.provider)) {
+      if (!next.baseUrl?.trim()) {
+        next.baseUrl =
+          (isLmStudio(sourceA.provider) && sourceA.baseUrl?.trim()) ||
+          (isLmStudio(sourceB.provider) && sourceB.baseUrl?.trim()) ||
+          DEFAULT_LM_STUDIO_BASE_URL;
+      }
+      if (!next.model.trim()) {
+        const cat = getRefereeCatalog();
+        const loaded = cat.find((m) => m.loaded)?.id || cat[0]?.id;
+        if (loaded) next = { ...next, model: loaded, label: undefined };
+      }
+    }
+    return next;
+  }, [
+    refereeTarget,
+    sourceReferee,
+    sourceA.provider,
+    sourceA.baseUrl,
+    sourceB.provider,
+    sourceB.baseUrl,
+    getRefereeCatalog,
+  ]);
+
+  const runReferee = useCallback(async () => {
+    if (busyRef.current || refereeRunning) return;
+    const completedTurns = messagesRef.current.filter(
+      (m): m is Extract<UiMessage, { kind: "autopilot" }> =>
+        m.kind === "autopilot" && !m.error && Boolean(m.content.trim())
     );
-    setStatus("Captured conversation downloaded as Markdown.");
-  }, [messages.length, captureTranscriptMarkdown]);
+    if (completedTurns.length === 0) {
+      setStatus("Run at least one debate turn before summoning the AI Referee.");
+      return;
+    }
+
+    const activeRefSource = resolveActiveRefereeSource();
+
+    if (!isLmStudio(activeRefSource.provider) && !activeRefSource.model.trim()) {
+      setStatus("Select or enter a Referee model first.");
+      return;
+    }
+
+    const aggregated = aggregateDebate(false);
+    const refMessages = buildRefereeMessages(aggregated, refereeCriteria);
+    const refLabel = `Referee · ${sourceLabel(activeRefSource.provider, activeRefSource.model)}`;
+
+    setRefereeRunning(true);
+    setBusy(true);
+    busyRef.current = true;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const refStartIso = nowIso();
+    genStartMsRef.current = Date.now();
+    liveLastUiMsRef.current = 0;
+    setLiveGen({
+      active: true,
+      label: `AI Referee (${shortModel(activeRefSource.model)})`,
+      outTokens: 0,
+      thinkingTokens: 0,
+      tokensPerSec: 0,
+      elapsedMs: 0,
+    });
+    setStatus(
+      `AI Referee (${shortModel(activeRefSource.model)}) is judging the aggregated debate…`
+    );
+
+    const msgId = uid();
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: msgId,
+        kind: "referee",
+        sourceLabel: refLabel,
+        model: activeRefSource.model,
+        criteria: refereeCriteria.trim() || undefined,
+        content: "",
+        thinking: "",
+        thinkingActive: false,
+        loading: true,
+        timing: { startIso: refStartIso },
+        aggregatedMarkdown: aggregated,
+      },
+    ]);
+
+    let finalReply = "";
+    let finalThinking = "";
+
+    try {
+      let lastContent = "";
+      let lastThinking = "";
+      const result = await streamChatComplete({
+        source: activeRefSource,
+        messages: refMessages,
+        signal: controller.signal,
+        onThinking: (_chunk, full) => {
+          lastThinking = full;
+          pushLiveGen({
+            label: `AI Referee (${shortModel(activeRefSource.model)})`,
+            thinking: full,
+            content: lastContent,
+          });
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === msgId && msg.kind === "referee"
+                ? { ...msg, thinking: full, thinkingActive: true }
+                : msg
+            )
+          );
+        },
+        onDelta: (_chunk, full) => {
+          lastContent = full;
+          pushLiveGen({
+            label: `AI Referee (${shortModel(activeRefSource.model)})`,
+            thinking: lastThinking,
+            content: full,
+          });
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === msgId && msg.kind === "referee"
+                ? { ...msg, content: full, thinkingActive: false }
+                : msg
+            )
+          );
+        },
+      });
+
+      finalReply = result.text || lastContent;
+      finalThinking = result.thinking || lastThinking;
+      const winner = parseRefereeWinner(finalReply);
+      const endIso = nowIso();
+
+      recordMetric({
+        sessionId,
+        queryId: msgId,
+        timestampIso: refStartIso,
+        mode: "autopilot",
+        pane: "referee",
+        provider: activeRefSource.provider,
+        model: activeRefSource.model,
+        label: refLabel,
+        personality: "AI Referee",
+        promptPreview: promptPreview(
+          `Referee judgment (${completedTurns.length} turns)`
+        ),
+        promptChars: aggregated.length,
+        responseChars: finalReply.length,
+        thinkingChars: finalThinking.length,
+        latencyMs: result.latencyMs ?? null,
+        ttftMs: result.ttftMs ?? null,
+        answerTtftMs: result.answerTtftMs ?? null,
+        promptTokens: result.usage?.promptTokens ?? null,
+        completionTokens: result.usage?.completionTokens ?? null,
+        totalTokens: result.usage?.totalTokens ?? null,
+        reasoningTokens: result.usage?.reasoningTokens ?? null,
+        error: "",
+      });
+
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === msgId && msg.kind === "referee"
+            ? {
+                ...msg,
+                content: finalReply,
+                thinking: finalThinking,
+                thinkingActive: false,
+                winner,
+                loading: false,
+                timing: {
+                  startIso: refStartIso,
+                  endIso,
+                  durationMs:
+                    result.latencyMs ??
+                    Date.now() - new Date(refStartIso).getTime(),
+                  ttftMs: result.ttftMs,
+                  answerTtftMs: result.answerTtftMs,
+                },
+              }
+            : msg
+        )
+      );
+
+      setStatus(
+        winner
+          ? `AI Referee verdict delivered — Winner: ${
+              winner === "tie" ? "Tie / Draw" : `Session ${winner.toUpperCase()}`
+            }.`
+          : "AI Referee verdict delivered."
+      );
+    } catch (err) {
+      const errMsg =
+        (err as Error).name === "AbortError"
+          ? "Referee judging stopped."
+          : err instanceof Error
+            ? err.message
+            : String(err);
+      const endIso = nowIso();
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === msgId && msg.kind === "referee"
+            ? {
+                ...msg,
+                error: errMsg,
+                content: errMsg,
+                loading: false,
+                thinkingActive: false,
+                timing: {
+                  startIso: refStartIso,
+                  endIso,
+                  durationMs: Date.now() - new Date(refStartIso).getTime(),
+                },
+              }
+            : msg
+        )
+      );
+      setStatus(`AI Referee error: ${errMsg}`);
+    } finally {
+      setLiveGen((prev) => (prev ? { ...prev, active: false } : prev));
+      setRefereeRunning(false);
+      setBusy(false);
+      busyRef.current = false;
+    }
+  }, [
+    autopilotRunning,
+    refereeRunning,
+    messages,
+    refereeTarget,
+    sourceReferee,
+    aggregateDebate,
+    refereeCriteria,
+    sessionId,
+    recordMetric,
+  ]);
+
+  const runAbReferee = useCallback(
+    async (abMsgId: string) => {
+      if (busyRef.current || autopilotRunning || refereeRunning) return;
+      const abMsg = messages.find(
+        (m): m is Extract<UiMessage, { kind: "ab" }> =>
+          m.id === abMsgId && m.kind === "ab"
+      );
+      if (!abMsg || abMsg.a.loading || abMsg.b.loading) {
+        setStatus("Wait for both Side A and Side B to finish before judging.");
+        return;
+      }
+
+      const activeRefSource = resolveActiveRefereeSource();
+
+      if (!isLmStudio(activeRefSource.provider) && !activeRefSource.model.trim()) {
+        setStatus("Select or enter a Referee model first.");
+        return;
+      }
+
+      const reportMd = buildAbReport({ ...abMsg, abVerdict: undefined });
+      const refMessages = buildAbRefereeMessages(reportMd, refereeCriteria);
+      const refLabel = `Referee · ${sourceLabel(activeRefSource.provider, activeRefSource.model)}`;
+
+      setRefereeRunning(true);
+      setBusy(true);
+      busyRef.current = true;
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      const refStartIso = nowIso();
+      genStartMsRef.current = Date.now();
+      liveLastUiMsRef.current = 0;
+      setLiveGen({
+        active: true,
+        label: `AI Referee (${shortModel(activeRefSource.model)})`,
+        outTokens: 0,
+        thinkingTokens: 0,
+        tokensPerSec: 0,
+        elapsedMs: 0,
+      });
+      setStatus(
+        `AI Referee (${shortModel(activeRefSource.model)}) is judging A/B comparison…`
+      );
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === abMsgId && m.kind === "ab"
+            ? {
+                ...m,
+                abVerdict: {
+                  sourceLabel: refLabel,
+                  model: activeRefSource.model,
+                  criteria: refereeCriteria.trim() || undefined,
+                  content: "",
+                  thinking: "",
+                  thinkingActive: false,
+                  loading: true,
+                  timing: { startIso: refStartIso },
+                },
+              }
+            : m
+        )
+      );
+
+      try {
+        let lastContent = "";
+        let lastThinking = "";
+        const result = await streamChatComplete({
+          source: activeRefSource,
+          messages: refMessages,
+          signal: controller.signal,
+          onThinking: (_chunk, full) => {
+            lastThinking = full;
+            pushLiveGen({
+              label: `AI Referee (${shortModel(activeRefSource.model)})`,
+              thinking: full,
+              content: lastContent,
+            });
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === abMsgId && m.kind === "ab" && m.abVerdict
+                  ? {
+                      ...m,
+                      abVerdict: {
+                        ...m.abVerdict,
+                        thinking: full,
+                        thinkingActive: true,
+                      },
+                    }
+                  : m
+              )
+            );
+          },
+          onDelta: (_chunk, full) => {
+            lastContent = full;
+            pushLiveGen({
+              label: `AI Referee (${shortModel(activeRefSource.model)})`,
+              thinking: lastThinking,
+              content: full,
+            });
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === abMsgId && m.kind === "ab" && m.abVerdict
+                  ? {
+                      ...m,
+                      abVerdict: {
+                        ...m.abVerdict,
+                        content: full,
+                        thinkingActive: false,
+                      },
+                    }
+                  : m
+              )
+            );
+          },
+        });
+
+        const finalReply = result.text || lastContent;
+        const finalThinking = result.thinking || lastThinking;
+        const winner = parseRefereeWinner(finalReply);
+        const endIso = nowIso();
+
+        recordMetric({
+          sessionId,
+          queryId: `${abMsgId}-referee`,
+          timestampIso: refStartIso,
+          mode: "ab",
+          pane: "referee",
+          provider: activeRefSource.provider,
+          model: activeRefSource.model,
+          label: refLabel,
+          personality: "AI Referee",
+          promptPreview: promptPreview(abMsg.prompt),
+          promptChars: reportMd.length,
+          responseChars: finalReply.length,
+          thinkingChars: finalThinking.length,
+          latencyMs: result.latencyMs ?? null,
+          ttftMs: result.ttftMs ?? null,
+          answerTtftMs: result.answerTtftMs ?? null,
+          promptTokens: result.usage?.promptTokens ?? null,
+          completionTokens: result.usage?.completionTokens ?? null,
+          totalTokens: result.usage?.totalTokens ?? null,
+          reasoningTokens: result.usage?.reasoningTokens ?? null,
+          error: "",
+        });
+
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === abMsgId && m.kind === "ab" && m.abVerdict
+              ? {
+                  ...m,
+                  abVerdict: {
+                    ...m.abVerdict,
+                    content: finalReply,
+                    thinking: finalThinking,
+                    thinkingActive: false,
+                    winner,
+                    loading: false,
+                    timing: {
+                      startIso: refStartIso,
+                      endIso,
+                      durationMs:
+                        result.latencyMs ??
+                        Date.now() - new Date(refStartIso).getTime(),
+                      ttftMs: result.ttftMs,
+                      answerTtftMs: result.answerTtftMs,
+                    },
+                  },
+                }
+              : m
+          )
+        );
+
+        setStatus(
+          winner
+            ? `A/B Referee verdict delivered — Quality Winner: ${
+                winner === "tie" ? "Tie / Draw" : `Side ${winner.toUpperCase()}`
+              }.`
+            : "A/B Referee verdict delivered."
+        );
+      } catch (err) {
+        const errMsg =
+          (err as Error).name === "AbortError"
+            ? "Referee judging stopped."
+            : err instanceof Error
+              ? err.message
+              : String(err);
+        const endIso = nowIso();
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === abMsgId && m.kind === "ab" && m.abVerdict
+              ? {
+                  ...m,
+                  abVerdict: {
+                    ...m.abVerdict,
+                    error: errMsg,
+                    content: errMsg,
+                    loading: false,
+                    thinkingActive: false,
+                    timing: {
+                      startIso: refStartIso,
+                      endIso,
+                      durationMs: Date.now() - new Date(refStartIso).getTime(),
+                    },
+                  },
+                }
+              : m
+          )
+        );
+        setStatus(`A/B Referee error: ${errMsg}`);
+      } finally {
+        setLiveGen((prev) => (prev ? { ...prev, active: false } : prev));
+        setRefereeRunning(false);
+        setBusy(false);
+        busyRef.current = false;
+      }
+    },
+    [
+      autopilotRunning,
+      refereeRunning,
+      messages,
+      refereeTarget,
+      sourceReferee,
+      buildAbReport,
+      refereeCriteria,
+      sessionId,
+      recordMetric,
+    ]
+  );
 
   const runAutopilot = async (
     seedPrompt: string,
@@ -1533,6 +2306,15 @@ export default function Home() {
             error: hadError,
           });
 
+          const turnDurMs =
+            result.latencyMs ?? Date.now() - new Date(turnStartIso).getTime();
+          const turnOutTok =
+            result.usage?.completionTokens ?? estimateTokens(finalReply);
+          const turnThinkTok =
+            result.usage?.reasoningTokens ?? estimateTokens(finalThinking);
+          const turnTotalTok =
+            result.usage?.totalTokens ?? turnOutTok + turnThinkTok;
+
           setMessages((prev) =>
             prev.map((msg) =>
               msg.id === msgId && msg.kind === "autopilot"
@@ -1545,12 +2327,21 @@ export default function Home() {
                     loading: false,
                     label: result.meta?.label || speakerLabel,
                     model: result.meta?.model || source.model,
+                    tokens: {
+                      outTokens: turnOutTok,
+                      thinkingTokens: turnThinkTok,
+                      promptTokens: result.usage?.promptTokens ?? null,
+                      totalTokens: turnTotalTok,
+                      tokensPerSec: tokensPerSecond(
+                        turnOutTok + turnThinkTok,
+                        turnDurMs
+                      ),
+                      exact: result.usage?.completionTokens != null,
+                    },
                     timing: {
                       startIso: turnStartIso,
                       endIso,
-                      durationMs:
-                        result.latencyMs ??
-                        Date.now() - new Date(turnStartIso).getTime(),
+                      durationMs: turnDurMs,
                       ttftMs: result.ttftMs,
                       answerTtftMs: result.answerTtftMs,
                     },
@@ -1623,7 +2414,7 @@ export default function Home() {
 
       if (!autopilotAbortRef.current) {
         setStatus(
-          `Debate complete — conversation captured. Use Copy Transcript or Capture .md to save.`
+          `Debate complete — conversation captured.${autoJudgeDebate ? " Summoning AI Referee…" : ""}`
         );
       }
       setLiveGen((prev) => (prev ? { ...prev, active: false } : prev));
@@ -1632,6 +2423,23 @@ export default function Home() {
       setAutopilotProgress(null);
       setBusy(false);
       busyRef.current = false;
+      const stoppedByUser = autoJudgePendingRef.current;
+      autoJudgePendingRef.current = false;
+      const shouldJudge =
+        stoppedByUser || (!autopilotAbortRef.current && autoJudgeDebate);
+      if (shouldJudge) {
+        setTimeout(() => {
+          const hasCompleted = messagesRef.current.some(
+            (m) =>
+              m.kind === "autopilot" && !m.error && Boolean(m.content.trim())
+          );
+          if (hasCompleted) {
+            void runReferee();
+          } else if (stoppedByUser) {
+            setStatus("Debate stopped before any turn completed.");
+          }
+        }, 80);
+      }
     }
   };
 
@@ -1644,7 +2452,8 @@ export default function Home() {
     if (mode === "autopilot") {
       setInput("");
       setAttachments([]);
-      await runAutopilot(prompt, autopilotTurns, attsSnapshot);
+      const turnsToRun = autopilotRounds === 0 ? 0 : autopilotRounds * 2;
+      await runAutopilot(prompt, turnsToRun, attsSnapshot);
       return;
     }
     const startIso = nowIso();
@@ -1917,6 +2726,8 @@ export default function Home() {
       thinkingActive: false,
       label: `${sourceLabel(activeA.provider, activeA.model)} · ${composedA.personalityName}`,
       model: activeA.model,
+      provider: activeA.provider,
+      personality: composedA.personalityName,
       loading: true,
       timing: { startIso },
     };
@@ -1926,6 +2737,8 @@ export default function Home() {
       thinkingActive: false,
       label: `${sourceLabel(activeB.provider, activeB.model)} · ${composedB.personalityName}`,
       model: activeB.model,
+      provider: activeB.provider,
+      personality: composedB.personalityName,
       loading: true,
       timing: { startIso },
     };
@@ -2084,6 +2897,15 @@ export default function Home() {
           reasoningTokens: result.usage?.reasoningTokens ?? null,
           error: result.error || "",
         });
+        const paneDurMs =
+          result.latencyMs ?? Date.now() - new Date(startIso).getTime();
+        const paneOutTok =
+          result.usage?.completionTokens ?? estimateTokens(finalText);
+        const paneThinkTok =
+          result.usage?.reasoningTokens ?? estimateTokens(finalThinking);
+        const paneTotalTok =
+          result.usage?.totalTokens ?? paneOutTok + paneThinkTok;
+
         publishAb(which, {
           text: finalText,
           thinking: finalThinking,
@@ -2094,11 +2916,18 @@ export default function Home() {
           loading: false,
           label: result.meta?.label || abDraft[which].label,
           model: result.meta?.model || abDraft[which].model,
+          tokens: {
+            outTokens: paneOutTok,
+            thinkingTokens: paneThinkTok,
+            promptTokens: result.usage?.promptTokens ?? null,
+            totalTokens: paneTotalTok,
+            tokensPerSec: tokensPerSecond(paneOutTok + paneThinkTok, paneDurMs),
+            exact: result.usage?.completionTokens != null,
+          },
           timing: {
             startIso,
             endIso,
-            durationMs:
-              result.latencyMs ?? Date.now() - new Date(startIso).getTime(),
+            durationMs: paneDurMs,
             ttftMs: result.ttftMs,
             answerTtftMs: result.answerTtftMs,
           },
@@ -2660,10 +3489,10 @@ export default function Home() {
     return (
       <div className={styles.boot}>
         <img
-          src="/icon.svg"
-          alt="MattChat Logo"
-          width={64}
-          height={64}
+          src="/professor-charlie.png"
+          alt="Professor Charlie — MattChat Mascot"
+          width={80}
+          height={80}
           className={styles.bootLogo}
         />
         <div>Starting {DEFAULT_CLIENT_NAME}…</div>
@@ -2677,6 +3506,143 @@ export default function Home() {
     mode === "single"
       ? sourceLabel(sourceA.provider, sourceA.model)
       : `A: ${sourceLabel(sourceA.provider, sourceA.model)}  ·  B: ${sourceLabel(sourceB.provider, sourceB.model)}`;
+
+  const renderRefereeConfigRow = (sideWord: "Side" | "Session") => {
+    const refCatalog = getRefereeCatalog();
+    return (
+      <div className={styles.refereeConfigRow}>
+        <label className={styles.autopilotField}>
+          <span>AI Referee</span>
+          <select
+            value={refereeTarget}
+            disabled={busy || refereeRunning}
+            onChange={(e) =>
+              setRefereeTarget(e.target.value as "a" | "b" | "custom")
+            }
+          >
+            <option value="a">
+              {sideWord} A ({shortModel(sourceA.model)})
+            </option>
+            <option value="b">
+              {sideWord} B ({shortModel(sourceB.model)})
+            </option>
+            <option value="custom">LM Studio / Other Model</option>
+          </select>
+        </label>
+        {refereeTarget === "custom" && (
+          <>
+            <label className={styles.autopilotField}>
+              <span>Provider</span>
+              <select
+                value={sourceReferee.provider}
+                disabled={busy || refereeRunning}
+                onChange={(e) => {
+                  const nextProv = e.target.value as ProviderId;
+                  setSourceReferee({
+                    ...defaultSource(nextProv),
+                    model:
+                      nextProv === "lmstudio"
+                        ? ""
+                        : PROVIDER_META[nextProv].defaultModel,
+                  });
+                  setRefereeScanNote("");
+                }}
+              >
+                {(Object.keys(PROVIDER_META) as ProviderId[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PROVIDER_META[p].shortName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(sourceReferee.provider === "lmstudio" ||
+              sourceReferee.provider === "custom") && (
+              <label className={styles.autopilotField}>
+                <span>Base URL</span>
+                <input
+                  type="text"
+                  className={styles.refereeInput}
+                  value={sourceReferee.baseUrl || ""}
+                  disabled={busy || refereeRunning}
+                  placeholder={DEFAULT_LM_STUDIO_BASE_URL}
+                  onChange={(e) =>
+                    setSourceReferee((prev) => ({
+                      ...prev,
+                      baseUrl: e.target.value,
+                    }))
+                  }
+                />
+              </label>
+            )}
+            <label className={styles.autopilotField}>
+              <span>Model</span>
+              {refCatalog.length > 0 ? (
+                <select
+                  value={safeSelectValue(refCatalog, sourceReferee.model)}
+                  disabled={busy || refereeRunning}
+                  onChange={(e) =>
+                    setSourceReferee((prev) => ({
+                      ...prev,
+                      model: e.target.value,
+                      label: undefined,
+                    }))
+                  }
+                >
+                  {refCatalog.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {displayModelName(m.id)}
+                      {m.loaded ? " (loaded)" : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  className={styles.refereeInput}
+                  value={sourceReferee.model}
+                  disabled={busy || refereeRunning}
+                  placeholder={
+                    PROVIDER_META[sourceReferee.provider].defaultModel ||
+                    "loaded LM Studio model"
+                  }
+                  onChange={(e) =>
+                    setSourceReferee((prev) => ({
+                      ...prev,
+                      model: e.target.value,
+                      label: undefined,
+                    }))
+                  }
+                />
+              )}
+            </label>
+            <button
+              type="button"
+              className={styles.ghostBtn}
+              disabled={busy || refereeScanning || refereeRunning}
+              onClick={() => void scanRefereeModels()}
+              title="Scan available models for the referee provider"
+            >
+              {refereeScanning ? "Scanning…" : "Scan"}
+            </button>
+            {refereeScanNote && (
+              <span className={styles.metric}>{refereeScanNote}</span>
+            )}
+          </>
+        )}
+        <label className={`${styles.autopilotField} ${styles.refereeFocusField}`}>
+          <span>Judging Focus</span>
+          <input
+            type="text"
+            className={styles.refereeInput}
+            value={refereeCriteria}
+            disabled={busy || refereeRunning}
+            placeholder="Optional (e.g. technical accuracy, logic, conciseness)"
+            onChange={(e) => setRefereeCriteria(e.target.value)}
+          />
+        </label>
+      </div>
+    );
+  };
 
   const renderWindowModelSelector = (which: "a" | "b") => {
     const source = which === "a" ? sourceA : sourceB;
@@ -2849,7 +3815,7 @@ export default function Home() {
   };
 
   return (
-    <div className={`${styles.shell} ${styles.lcarsShell}`} data-theme="lcars">
+    <div className={`${styles.shell} ${styles.lcarsShell}`} data-theme="mattchat">
       <aside
         className={`${styles.sidebar} ${
           sidebarOpenMobile ? styles.sidebarOpen : ""
@@ -2898,13 +3864,13 @@ export default function Home() {
                 </span>
               </button>
             )}
-            <div className={styles.officialBrand} title={`${APP_BRAND} ${appVersionLabel()}`}>
+            <div className={styles.officialBrand} title={`${APP_BRAND} ${appVersionLabel()} · Mascot: Professor Charlie`}>
               <div className={styles.officialBrandRow}>
                 <img
-                  src="/icon.svg"
-                  alt={APP_BRAND}
-                  width={28}
-                  height={28}
+                  src="/professor-charlie.png"
+                  alt="Professor Charlie — MattChat Mascot"
+                  width={34}
+                  height={34}
                   className={styles.officialMarkImg}
                 />
                 <div className={styles.officialBrandText}>
@@ -3026,10 +3992,10 @@ export default function Home() {
           <div className={styles.topbarMeta}>
             <h2>
               {mode === "single"
-                ? "LCARS Chat"
+                ? "MattChat"
                 : mode === "ab"
-                  ? "LCARS A/B Compare"
-                  : "LCARS Debate A↔B"}
+                  ? "A/B Compare"
+                  : "Debate A↔B"}
             </h2>
             <div className={styles.topbarSub}>{topSub}</div>
             {(liveGen || sessionTokenTotals.total > 0) && (
@@ -3215,6 +4181,31 @@ export default function Home() {
           </div>
         </section>
 
+        {mode === "ab" && (
+          <section
+            className={styles.autopilotBar}
+            aria-label="A/B telemetry and AI Referee controls"
+          >
+            <div className={styles.abSessionBar}>
+              <span className={styles.badgeA}>A</span>
+              <span className={styles.metric}>
+                {shortModel(sourceA.model)} · Session:{" "}
+                {sessionSideTotals.a.total.toLocaleString()} total ·{" "}
+                {sessionSideTotals.a.out.toLocaleString()} out (
+                {sessionSideTotals.a.queries})
+              </span>
+              <span className={styles.badgeB}>B</span>
+              <span className={styles.metric}>
+                {shortModel(sourceB.model)} · Session:{" "}
+                {sessionSideTotals.b.total.toLocaleString()} total ·{" "}
+                {sessionSideTotals.b.out.toLocaleString()} out (
+                {sessionSideTotals.b.queries})
+              </span>
+            </div>
+            {renderRefereeConfigRow("Side")}
+          </section>
+        )}
+
         {mode === "autopilot" && (
           <section
             className={styles.autopilotBar}
@@ -3222,20 +4213,58 @@ export default function Home() {
           >
             <div className={styles.autopilotControls}>
               <label className={styles.autopilotField}>
-                <span>Iterations</span>
+                <span>Rounds</span>
                 <select
-                  value={autopilotTurns}
+                  value={
+                    autopilotCustomMode
+                      ? "custom"
+                      : [0, 1, 2, 3, 4, 5, 6, 8, 10].includes(autopilotRounds)
+                        ? String(autopilotRounds)
+                        : "custom"
+                  }
                   disabled={autopilotRunning}
-                  onChange={(e) => setAutopilotTurns(Number(e.target.value))}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "custom") {
+                      setAutopilotCustomMode(true);
+                      if (autopilotRounds === 0) setAutopilotRounds(7);
+                    } else {
+                      setAutopilotCustomMode(false);
+                      setAutopilotRounds(Number(val));
+                    }
+                  }}
                 >
-                  <option value={0}>∞ Until Stopped</option>
-                  {[4, 6, 8, 10, 12, 20].map((n) => (
-                    <option key={n} value={n}>
-                      {n} turns
+                  <option value="0">∞ Until Stopped</option>
+                  {[1, 2, 3, 4, 5, 6, 8, 10].map((r) => (
+                    <option key={r} value={String(r)}>
+                      {r} {r === 1 ? "round" : "rounds"} ({r * 2} turns)
                     </option>
                   ))}
+                  <option value="custom">Custom…</option>
                 </select>
               </label>
+              {(autopilotCustomMode ||
+                ![0, 1, 2, 3, 4, 5, 6, 8, 10].includes(autopilotRounds)) && (
+                <label className={styles.autopilotField}>
+                  <span>Count</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    className={styles.refereeInput}
+                    style={{ width: "68px", minWidth: "68px" }}
+                    value={autopilotRounds || 1}
+                    disabled={autopilotRunning}
+                    onChange={(e) => {
+                      const n = Math.max(
+                        1,
+                        Math.min(50, Math.floor(Number(e.target.value) || 1))
+                      );
+                      setAutopilotRounds(n);
+                    }}
+                  />
+                </label>
+              )}
               <label className={styles.autopilotField}>
                 <span>Pace</span>
                 <select
@@ -3247,6 +4276,17 @@ export default function Home() {
                   <option value={800}>Normal (0.8s)</option>
                   <option value={2000}>Readable (2s)</option>
                 </select>
+              </label>
+              <label
+                className={styles.autopilotField}
+                title="Automatically run the AI Referee when the debate finishes or when you hit Stop"
+              >
+                <input
+                  type="checkbox"
+                  checked={autoJudgeDebate}
+                  onChange={(e) => setAutoJudgeDebate(e.target.checked)}
+                />
+                <span>Auto-judge</span>
               </label>
               {autopilotProgress && (
                 <span className={styles.autopilotStatusPill} role="status">
@@ -3283,27 +4323,52 @@ export default function Home() {
                 className={styles.ghostBtn}
                 disabled={!messages.length}
                 onClick={() => void copyCapturedTranscript()}
-                title="Copy captured conversation as Markdown"
+                title="Copy aggregated debate transcript as Markdown"
               >
-                {captureCopied ? "Copied!" : "Copy Transcript"}
+                {captureCopied ? "Copied!" : "Copy Debate"}
               </button>
               <button
                 type="button"
                 className={styles.ghostBtn}
                 disabled={!messages.length}
-                onClick={downloadCapturedTranscript}
-                title="Download captured conversation (.md)"
+                onClick={() => downloadCapturedTranscript()}
+                title="Aggregate the debate into a single .md file"
               >
-                Capture .md
+                Aggregate .md
+              </button>
+              <button
+                type="button"
+                className={styles.refereeBtn}
+                disabled={
+                  busy ||
+                  autopilotRunning ||
+                  refereeRunning ||
+                  !messages.some(
+                    (m) =>
+                      m.kind === "autopilot" && !m.error && Boolean(m.content.trim())
+                  )
+                }
+                onClick={() => void runReferee()}
+                title="Aggregate the debate into a single transcript and have the AI Referee judge it"
+              >
+                {refereeRunning ? "Judging…" : "⚖️ Judge Debate"}
               </button>
             </div>
+            {renderRefereeConfigRow("Session")}
           </section>
         )}
 
         <div className={styles.chatArea}>
           {messages.length === 0 ? (
             <div className={styles.empty}>
-              <div className={styles.lcarsStandbyBadge}>LCARS ONLINE</div>
+              <img
+                src="/professor-charlie.png"
+                alt="Professor Charlie — MattChat Mascot"
+                width={96}
+                height={96}
+                className={styles.mascotHeroImg}
+              />
+              <div className={styles.lcarsStandbyBadge}>MATTCHAT ONLINE</div>
               <h3>
                 {mode === "single"
                   ? "Select a model above and enter a prompt"
@@ -3447,6 +4512,17 @@ export default function Home() {
                           <span className={styles.metric}>{m.label}</span>
                         </div>
                         <div className={styles.metrics}>
+                          {m.tokens?.outTokens != null && (
+                            <span className={styles.metric}>
+                              {m.tokens.outTokens} tok
+                            </span>
+                          )}
+                          {m.tokens?.tokensPerSec != null &&
+                            m.tokens.tokensPerSec > 0 && (
+                              <span className={styles.metric}>
+                                {formatTokPerSec(m.tokens.tokensPerSec)}
+                              </span>
+                            )}
                           {m.timing?.ttftMs != null && (
                             <span className={styles.metric}>
                               TTFT {formatMs(m.timing.ttftMs)}
@@ -3485,115 +4561,412 @@ export default function Home() {
                   );
                 }
 
+                if (m.kind === "referee") {
+                  return (
+                    <div key={m.id} className={styles.refereeVerdict}>
+                      <div className={styles.autopilotTurnHeader}>
+                        <div className={styles.autopilotTurnWho}>
+                          <span className={styles.refereeBadge}>REFEREE</span>
+                          <strong>AI Referee Verdict</strong>
+                          <span className={styles.metric}>
+                            {shortModel(m.model)}
+                          </span>
+                          <span className={styles.metric}>{m.sourceLabel}</span>
+                          {m.winner && (
+                            <span
+                              className={
+                                m.winner === "a"
+                                  ? styles.badgeA
+                                  : m.winner === "b"
+                                    ? styles.badgeB
+                                    : styles.refereeTieBadge
+                              }
+                            >
+                              {m.winner === "tie"
+                                ? "Winner: Tie"
+                                : `Winner: Session ${m.winner.toUpperCase()}`}
+                            </span>
+                          )}
+                        </div>
+                        <div className={styles.metrics}>
+                          {m.timing?.ttftMs != null && (
+                            <span className={styles.metric}>
+                              TTFT {formatMs(m.timing.ttftMs)}
+                            </span>
+                          )}
+                          {m.timing?.durationMs != null && (
+                            <span className={styles.metric}>
+                              {formatMs(m.timing.durationMs)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {m.criteria && (
+                        <div className={styles.refereeCriteriaNote}>
+                          Focus: {m.criteria}
+                        </div>
+                      )}
+                      {m.error ? (
+                        <div className={styles.abBodyError}>{m.error}</div>
+                      ) : (
+                        <ThinkingBlock
+                          thinking={m.thinking || ""}
+                          active={Boolean(m.thinkingActive)}
+                          defaultOpen={Boolean(m.thinkingActive)}
+                        />
+                      )}
+                      <CopyBox
+                        text={m.error ? m.error : m.content || ""}
+                        label="AI Referee Verdict"
+                        streaming={!m.error && Boolean(m.loading)}
+                        placeholder={
+                          m.thinkingActive
+                            ? "Referee thinking…"
+                            : m.loading
+                              ? "Judging aggregated debate…"
+                              : "No verdict yet"
+                        }
+                      />
+                      {m.aggregatedMarkdown && (
+                        <details className={styles.refereeSourceDetails}>
+                          <summary className={styles.refereeSourceSummary}>
+                            Aggregated Debate File Sent to Referee
+                          </summary>
+                          <div className={styles.refereeSourceActions}>
+                            <button
+                              type="button"
+                              className={styles.ghostBtn}
+                              onClick={() =>
+                                downloadCapturedTranscript(m.aggregatedMarkdown)
+                              }
+                            >
+                              Download Source .md
+                            </button>
+                          </div>
+                          <pre className={styles.refereeSourcePre}>
+                            {m.aggregatedMarkdown}
+                          </pre>
+                        </details>
+                      )}
+                      <TimingStrip timing={m.timing} />
+                    </div>
+                  );
+                }
+
                 // A/B: two locked grid columns — Side A left, Side B right.
                 // Each column has exactly one output CopyBox (never both under B).
                 const sides = [
                   { side: "a" as const, pane: m.a },
                   { side: "b" as const, pane: m.b },
                 ];
+                const speedBasis = computeSpeedBasis(
+                  {
+                    label: shortModel(m.a.model),
+                    durationMs: m.a.timing?.durationMs ?? m.a.latencyMs,
+                    ttftMs: m.a.timing?.ttftMs ?? m.a.ttftMs,
+                    answerTtftMs: m.a.timing?.answerTtftMs,
+                    tokensPerSec: m.a.tokens?.tokensPerSec,
+                  },
+                  {
+                    label: shortModel(m.b.model),
+                    durationMs: m.b.timing?.durationMs ?? m.b.latencyMs,
+                    ttftMs: m.b.timing?.ttftMs ?? m.b.ttftMs,
+                    answerTtftMs: m.b.timing?.answerTtftMs,
+                    tokensPerSec: m.b.tokens?.tokensPerSec,
+                  }
+                );
 
                 return (
                   <div key={m.id} className={styles.abBlock}>
                     <div className={styles.abGrid}>
-                      {sides.map(({ side, pane }) => (
-                        <section
-                          key={`${m.id}-${side}`}
-                          className={`${styles.abPane} ${
-                            side === "a" ? styles.abPaneA : styles.abPaneB
-                          }`}
-                          aria-label={`Side ${side.toUpperCase()} output`}
-                        >
-                          <div className={styles.abHeader}>
-                            <div>
-                              <strong>Side {side.toUpperCase()}</strong>
+                      {sides.map(({ side, pane }) => {
+                        const sideTotals =
+                          side === "a" ? sessionSideTotals.a : sessionSideTotals.b;
+                        return (
+                          <section
+                            key={`${m.id}-${side}`}
+                            className={`${styles.abPane} ${
+                              side === "a" ? styles.abPaneA : styles.abPaneB
+                            }`}
+                            aria-label={`Side ${side.toUpperCase()} output`}
+                          >
+                            <div className={styles.abHeader}>
+                              <div>
+                                <strong>
+                                  Side {side.toUpperCase()} · {shortModel(pane.model)}
+                                </strong>
+                                <div className={styles.metrics}>
+                                  <span className={styles.metric}>{pane.label}</span>
+                                </div>
+                              </div>
                               <div className={styles.metrics}>
                                 <span className={styles.metric}>
-                                  {shortModel(pane.model)}
+                                  TTFT {formatMs(pane.ttftMs)}
+                                </span>
+                                <span className={styles.metric}>
+                                  {formatMs(pane.latencyMs)}
                                 </span>
                               </div>
-                              <div className={styles.metrics}>
-                                <span className={styles.metric}>{pane.label}</span>
-                              </div>
                             </div>
-                            <div className={styles.metrics}>
-                              <span className={styles.metric}>
-                                TTFT {formatMs(pane.ttftMs)}
-                              </span>
-                              <span className={styles.metric}>
-                                {formatMs(pane.latencyMs)}
-                              </span>
-                            </div>
-                          </div>
 
-                          <div className={styles.abBody}>
-                            {pane.error ? (
-                              <div className={styles.abBodyError}>{pane.error}</div>
-                            ) : (
-                              <ThinkingBlock
-                                thinking={pane.thinking || ""}
-                                active={Boolean(pane.thinkingActive)}
-                                defaultOpen={Boolean(pane.thinkingActive)}
+                            <div className={styles.abBody}>
+                              {pane.error ? (
+                                <div className={styles.abBodyError}>{pane.error}</div>
+                              ) : (
+                                <ThinkingBlock
+                                  thinking={pane.thinking || ""}
+                                  active={Boolean(pane.thinkingActive)}
+                                  defaultOpen={Boolean(pane.thinkingActive)}
+                                />
+                              )}
+                              <TimingStrip timing={pane.timing} />
+                              {pane.tokens && (
+                                <div className={styles.abTokenStrip}>
+                                  <span>
+                                    Out:{" "}
+                                    <strong>
+                                      {formatTokenCount(pane.tokens.outTokens)}
+                                    </strong>{" "}
+                                    tok
+                                  </span>
+                                  {(pane.tokens.thinkingTokens ?? 0) > 0 && (
+                                    <span>
+                                      Think:{" "}
+                                      <strong>
+                                        {formatTokenCount(pane.tokens.thinkingTokens)}
+                                      </strong>
+                                    </span>
+                                  )}
+                                  <span>
+                                    Turn Total:{" "}
+                                    <strong>
+                                      {formatTokenCount(pane.tokens.totalTokens)}
+                                    </strong>
+                                  </span>
+                                  {(pane.tokens.tokensPerSec ?? 0) > 0 && (
+                                    <span>
+                                      <strong>
+                                        {formatTokPerSec(pane.tokens.tokensPerSec)}
+                                      </strong>
+                                    </span>
+                                  )}
+                                  <span className={styles.abTokenSession}>
+                                    Side {side.toUpperCase()} Session:{" "}
+                                    {sideTotals.total.toLocaleString()} total ·{" "}
+                                    {sideTotals.out.toLocaleString()} out
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className={styles.abOutput}>
+                              <CopyBox
+                                text={
+                                  pane.error
+                                    ? pane.error
+                                    : pane.text || ""
+                                }
+                                label={
+                                  pane.error
+                                    ? `Side ${side.toUpperCase()} (${shortModel(pane.model)}) · error`
+                                    : `Side ${side.toUpperCase()} (${shortModel(pane.model)}) · output`
+                                }
+                                streaming={
+                                  !pane.error && Boolean(pane.loading)
+                                }
+                                placeholder={
+                                  pane.thinkingActive
+                                    ? "Thinking…"
+                                    : pane.loading
+                                      ? "Streaming…"
+                                      : "No output yet"
+                                }
                               />
-                            )}
-                            <TimingStrip timing={pane.timing} />
-                          </div>
+                            </div>
 
-                          <div className={styles.abOutput}>
-                            <CopyBox
-                              text={
-                                pane.error
-                                  ? pane.error
-                                  : pane.text || ""
-                              }
-                              label={
-                                pane.error
-                                  ? `Side ${side.toUpperCase()} · error`
-                                  : `Side ${side.toUpperCase()} · output`
-                              }
-                              streaming={
-                                !pane.error && Boolean(pane.loading)
-                              }
-                              placeholder={
-                                pane.thinkingActive
-                                  ? "Thinking…"
-                                  : pane.loading
-                                    ? "Streaming…"
-                                    : "No output yet"
-                              }
-                            />
-                          </div>
-
-                          <div className={styles.abFooter}>
-                            <button
-                              type="button"
-                              className={`${styles.pickBtn} ${
-                                m.winner === side
-                                  ? side === "a"
-                                    ? styles.activeA
-                                    : styles.activeB
-                                  : ""
-                              }`}
-                              disabled={pane.loading || !!pane.error}
-                              onClick={() => setWinner(m.id, side)}
-                            >
-                              Winner {side.toUpperCase()}
-                            </button>
-                            {side === "b" && (
+                            <div className={styles.abFooter}>
+                              <span className={styles.abVoteLabel}>Your Vote:</span>
                               <button
                                 type="button"
                                 className={`${styles.pickBtn} ${
-                                  m.winner === "tie" ? styles.activeA : ""
+                                  m.winner === side
+                                    ? side === "a"
+                                      ? styles.activeA
+                                      : styles.activeB
+                                    : ""
                                 }`}
-                                disabled={m.a.loading || m.b.loading}
-                                onClick={() => setWinner(m.id, "tie")}
+                                disabled={pane.loading || !!pane.error}
+                                onClick={() => setWinner(m.id, side)}
                               >
-                                Tie
+                                Winner {side.toUpperCase()}
                               </button>
+                              {side === "b" && (
+                                <button
+                                  type="button"
+                                  className={`${styles.pickBtn} ${
+                                    m.winner === "tie" ? styles.activeA : ""
+                                  }`}
+                                  disabled={m.a.loading || m.b.loading}
+                                  onClick={() => setWinner(m.id, "tie")}
+                                >
+                                  Tie
+                                </button>
+                              )}
+                            </div>
+                          </section>
+                        );
+                      })}
+                    </div>
+
+                    <div className={styles.abAssessmentBar}>
+                      <div className={styles.abSpeedBasis}>
+                        <span className={styles.abSpeedBasisTitle}>
+                          SPEED & TELEMETRY BASIS
+                        </span>
+                        <div className={styles.abSpeedBasisItems}>
+                          {speedBasis.durationSummary && (
+                            <span>
+                              <strong>Duration:</strong> {speedBasis.durationSummary}
+                            </span>
+                          )}
+                          {speedBasis.answerTtftSummary && (
+                            <span>
+                              <strong>Answer TTFT:</strong>{" "}
+                              {speedBasis.answerTtftSummary}
+                            </span>
+                          )}
+                          {speedBasis.throughputSummary && (
+                            <span>
+                              <strong>Throughput:</strong>{" "}
+                              {speedBasis.throughputSummary}
+                            </span>
+                          )}
+                          {!speedBasis.durationSummary &&
+                            !speedBasis.answerTtftSummary && (
+                              <span>{speedBasis.overallSummary}</span>
+                            )}
+                        </div>
+                      </div>
+                      <div className={styles.abReportActions}>
+                        <button
+                          type="button"
+                          className={styles.refereeBtn}
+                          disabled={
+                            busy ||
+                            refereeRunning ||
+                            m.a.loading ||
+                            m.b.loading
+                          }
+                          onClick={() => void runAbReferee(m.id)}
+                          title="Have the AI Referee judge Side A vs Side B"
+                        >
+                          {refereeRunning && m.abVerdict?.loading
+                            ? "Judging…"
+                            : "⚖️ Judge A/B"}
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.ghostBtn}
+                          disabled={m.a.loading || m.b.loading}
+                          onClick={() => {
+                            const stamp = new Date()
+                              .toISOString()
+                              .replace(/[:.]/g, "-")
+                              .slice(0, 19);
+                            downloadChatMarkdown(
+                              `mattchat-ab-report-${stamp}.md`,
+                              buildAbReport(m)
+                            );
+                            setStatus(
+                              "Consolidated Two-Stack A/B Report downloaded (.md)."
+                            );
+                          }}
+                          title="Download consolidated Two-Stack A/B Report (.md)"
+                        >
+                          📄 Report .md
+                        </button>
+                      </div>
+                    </div>
+
+                    {m.abVerdict && (
+                      <div className={styles.refereeVerdict}>
+                        <div className={styles.autopilotTurnHeader}>
+                          <div className={styles.autopilotTurnWho}>
+                            <span className={styles.refereeBadge}>REFEREE</span>
+                            <strong>AI Referee Assessment</strong>
+                            <span className={styles.metric}>
+                              {shortModel(m.abVerdict.model)}
+                            </span>
+                            <span className={styles.metric}>
+                              {m.abVerdict.sourceLabel}
+                            </span>
+                            {m.abVerdict.winner && (
+                              <span
+                                className={
+                                  m.abVerdict.winner === "a"
+                                    ? styles.badgeA
+                                    : m.abVerdict.winner === "b"
+                                      ? styles.badgeB
+                                      : styles.refereeTieBadge
+                                }
+                              >
+                                {m.abVerdict.winner === "tie"
+                                  ? "Quality: Tie"
+                                  : `Quality Winner: Side ${m.abVerdict.winner.toUpperCase()}`}
+                              </span>
                             )}
                           </div>
-                        </section>
-                      ))}
-                    </div>
+                          <div className={styles.metrics}>
+                            {m.abVerdict.timing?.ttftMs != null && (
+                              <span className={styles.metric}>
+                                TTFT {formatMs(m.abVerdict.timing.ttftMs)}
+                              </span>
+                            )}
+                            {m.abVerdict.timing?.durationMs != null && (
+                              <span className={styles.metric}>
+                                {formatMs(m.abVerdict.timing.durationMs)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {m.abVerdict.criteria && (
+                          <div className={styles.refereeCriteriaNote}>
+                            Focus: {m.abVerdict.criteria}
+                          </div>
+                        )}
+                        {m.abVerdict.error ? (
+                          <div className={styles.abBodyError}>
+                            {m.abVerdict.error}
+                          </div>
+                        ) : (
+                          <ThinkingBlock
+                            thinking={m.abVerdict.thinking || ""}
+                            active={Boolean(m.abVerdict.thinkingActive)}
+                            defaultOpen={Boolean(m.abVerdict.thinkingActive)}
+                          />
+                        )}
+                        <CopyBox
+                          text={
+                            m.abVerdict.error
+                              ? m.abVerdict.error
+                              : m.abVerdict.content || ""
+                          }
+                          label="AI Referee Assessment"
+                          streaming={
+                            !m.abVerdict.error && Boolean(m.abVerdict.loading)
+                          }
+                          placeholder={
+                            m.abVerdict.thinkingActive
+                              ? "Referee thinking…"
+                              : m.abVerdict.loading
+                                ? "Judging A/B comparison…"
+                                : "No assessment yet"
+                          }
+                        />
+                        <TimingStrip timing={m.abVerdict.timing} />
+                      </div>
+                    )}
+
                     <TimingCompare
                       a={m.a.timing}
                       b={m.b.timing}

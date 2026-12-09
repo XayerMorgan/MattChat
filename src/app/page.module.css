@@ -9,9 +9,10 @@
 }
 
 .bootLogo {
-  width: 64px;
-  height: 64px;
-  border-radius: 16px;
+  width: 80px;
+  height: 80px;
+  border-radius: 18px;
+  object-fit: cover;
   animation: logoPulse 1.8s ease-in-out infinite;
   box-shadow: 0 8px 32px rgba(122, 162, 255, 0.35);
 }
@@ -166,12 +167,25 @@
 }
 
 .officialMarkImg {
-  width: 1.65rem;
-  height: 1.65rem;
-  border-radius: 7px;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 190, 92, 0.45);
   flex-shrink: 0;
   box-shadow: 0 2px 8px rgba(122, 162, 255, 0.3);
   transition: transform 0.2s ease;
+}
+
+.mascotHeroImg {
+  width: 96px;
+  height: 96px;
+  border-radius: 20px;
+  object-fit: cover;
+  border: 2px solid rgba(255, 153, 0, 0.65);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  margin: 0 auto 0.75rem;
+  display: block;
 }
 
 .officialMarkImg:hover {
@@ -1023,6 +1037,213 @@
 .messagesDebate .bubbleUser {
   grid-column: 1 / -1;
   max-width: 100%;
+}
+
+.messagesDebate .refereeVerdict {
+  grid-column: 1 / -1;
+}
+
+.refereeBtn {
+  border: 1px solid rgba(255, 190, 92, 0.65);
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.22), rgba(255, 204, 102, 0.14));
+  color: #ffd180;
+  border-radius: 10px;
+  padding: 0.36rem 0.8rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.refereeBtn:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(255, 153, 0, 0.34), rgba(255, 204, 102, 0.22));
+  border-color: #ffbe5c;
+}
+
+.refereeBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.refereeConfigRow {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed rgba(255, 153, 0, 0.25);
+}
+
+.refereeFocusField {
+  flex: 1 1 220px;
+}
+
+.refereeInput {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.28rem 0.55rem;
+  font-size: 0.76rem;
+  min-width: 140px;
+  flex: 1;
+}
+
+.refereeVerdict {
+  border: 1px solid rgba(255, 190, 92, 0.55);
+  border-left: 4px solid #ff9900;
+  background: linear-gradient(180deg, rgba(255, 153, 0, 0.08), var(--bg-panel));
+  border-radius: 14px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.refereeBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.52rem;
+  border-radius: 999px;
+  background: #ff9900;
+  color: #000000;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.refereeTieBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(204, 153, 204, 0.24);
+  border: 1px solid rgba(204, 153, 204, 0.5);
+  color: #ffccff;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.refereeCriteriaNote {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.refereeSourceDetails {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  padding: 0.4rem 0.65rem;
+}
+
+.refereeSourceSummary {
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #ffcc99;
+}
+
+.refereeSourceActions {
+  margin-top: 0.45rem;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.refereeSourcePre {
+  margin: 0.45rem 0 0;
+  max-height: 260px;
+  overflow: auto;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-muted);
+}
+
+.abSessionBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+  font-size: 0.76rem;
+}
+
+.abTokenStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.7rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}
+
+.abTokenStrip strong {
+  color: var(--text);
+}
+
+.abTokenSession {
+  margin-left: auto;
+  color: #ffcc99;
+  font-weight: 600;
+}
+
+.abVoteLabel {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 0.2rem;
+}
+
+.abAssessmentBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid rgba(255, 190, 92, 0.35);
+  border-radius: 12px;
+  background: rgba(255, 153, 0, 0.05);
+}
+
+.abSpeedBasis {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1 1 320px;
+}
+
+.abSpeedBasisTitle {
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #ffcc99;
+}
+
+.abSpeedBasisItems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.abSpeedBasisItems strong {
+  color: var(--text);
+}
+
+.abReportActions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
 }
 
 .messagesDebate .autopilotTurnA {

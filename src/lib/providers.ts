@@ -219,10 +219,12 @@ function describeOpenAIBaseUrlCommon(
   }
 }
 
+export const DEFAULT_LM_STUDIO_BASE_URL = "http://parley.doit.txstate.edu:1234/v1";
+
 /** Soft validation for LM Studio base URLs (client tip text). */
 export function describeLmStudioBaseUrl(url: string): BaseUrlDescription {
   return describeOpenAIBaseUrlCommon(url, {
-    emptyNormalized: "http://127.0.0.1:1234/v1",
+    emptyNormalized: DEFAULT_LM_STUDIO_BASE_URL,
     emptyTips: [
       "Format: http://host:1234/v1 (e.g. http://parley.doit.txstate.edu:1234/v1)",
     ],

@@ -38,7 +38,7 @@ export const KEY_SLOTS: KeySlotMeta[] = [
     description: "Local OpenAI-compatible server (key optional)",
     envVar: "LM_STUDIO_API_KEY",
     baseUrlEnvVar: "LM_STUDIO_BASE_URL",
-    defaultBaseUrl: "http://127.0.0.1:1234/v1",
+    defaultBaseUrl: "http://parley.doit.txstate.edu:1234/v1",
     needsKey: false,
     docsUrl: "https://lmstudio.ai/docs",
     placeholder: "lm-studio (or leave blank)",

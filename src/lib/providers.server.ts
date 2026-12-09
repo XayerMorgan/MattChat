@@ -66,7 +66,7 @@ export function resolveConnection(
 
   if (provider === "lmstudio") {
     const baseURL = normalizeOpenAIBaseUrl(
-      source.baseUrl || resolved.baseUrl || "http://127.0.0.1:1234/v1"
+      source.baseUrl || resolved.baseUrl || "http://parley.doit.txstate.edu:1234/v1"
     );
     return { baseURL, apiKey: resolved.apiKey || "lm-studio" };
   }
