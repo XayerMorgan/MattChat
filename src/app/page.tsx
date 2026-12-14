@@ -387,14 +387,14 @@ export default function Home() {
   );
   const [layoutMode, setLayoutMode] = useState<"classic" | "bridge">(() => {
     if (typeof window === "undefined") return "bridge";
-    const saved = window.localStorage.getItem("mattchat-layout");
+    const saved = window.localStorage.getItem("mattchat-lcars-mode");
     if (saved === "classic") return "classic";
     return "bridge";
   });
   const switchLayout = useCallback((next: "classic" | "bridge") => {
     setLayoutMode(next);
     try {
-      window.localStorage.setItem("mattchat-layout", next);
+      window.localStorage.setItem("mattchat-lcars-mode", next);
     } catch {
       /* ignore */
     }
@@ -4128,6 +4128,28 @@ export default function Home() {
               </div>
             </div>
             <p className={styles.brandTagline}>{APP_TAGLINE}</p>
+            <div
+              className={styles.modeToggle}
+              role="group"
+              aria-label="Interface style"
+              style={{ marginTop: 8 }}
+            >
+              <button
+                type="button"
+                className={styles.modeBtn}
+                onClick={() => switchLayout("bridge")}
+              >
+                LCARS
+              </button>
+              <button
+                type="button"
+                className={`${styles.modeBtn} ${styles.modeBtnActive}`}
+                aria-pressed="true"
+                onClick={() => switchLayout("classic")}
+              >
+                Classic
+              </button>
+            </div>
           </div>
           <span className={styles.portPill}>:{activePort}</span>
         </div>

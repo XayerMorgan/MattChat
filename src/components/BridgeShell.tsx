@@ -528,7 +528,7 @@ export function BridgeShell(props: Props) {
           <span className={styles.elbowWordmark}>
             {(clientName || "MattChat").toUpperCase()}
           </span>
-          <span className={styles.elbowSub}>v0.3 · BRIDGE</span>
+          <span className={styles.elbowSub}>v0.3 · LCARS</span>
         </div>
 
         <nav className={styles.stations} aria-label="Bridge stations">
@@ -637,13 +637,24 @@ export function BridgeShell(props: Props) {
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            className={styles.classicSwitchBtn}
-            onClick={onSwitchClassic}
-          >
-            Classic layout
-          </button>
+          <div className={styles.dockSeg} role="group" aria-label="Interface style">
+            <button
+              type="button"
+              className={`${styles.dockSegBtn} ${styles.dockSegActive}`}
+              aria-pressed="true"
+              style={{ flex: 1, justifyContent: "center" }}
+            >
+              LCARS
+            </button>
+            <button
+              type="button"
+              className={styles.dockSegBtn}
+              style={{ flex: 1, justifyContent: "center" }}
+              onClick={onSwitchClassic}
+            >
+              Classic
+            </button>
+          </div>
         </div>
       </aside>
 
