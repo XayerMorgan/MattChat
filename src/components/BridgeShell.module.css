@@ -52,11 +52,14 @@
 
 .elbowWordmark {
   font-family: var(--font-display);
-  font-size: 30px;
+  font-size: 26px;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .elbowSub {
@@ -961,9 +964,14 @@
   }
 
   .dockSendLabel,
-  .keycap,
   .dockHint {
     display: none;
+  }
+
+  .keycap {
+    background: transparent;
+    padding: 0;
+    font-size: 16px;
   }
 }
 
