@@ -17,6 +17,24 @@
   width: 100%;
 }
 
+.frameless {
+  margin-top: 0;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+}
+
+.frameless .bar {
+  background: transparent;
+  border-bottom: none;
+  padding: 0 0 6px;
+}
+
+.frameless .mdBox,
+.frameless .box {
+  padding: 4px 0;
+}
+
 .bar {
   display: flex;
   align-items: center;

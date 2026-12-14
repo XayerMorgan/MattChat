@@ -701,10 +701,12 @@ export function BridgeShell(props: Props) {
 
         {/* Segmented LCARS Arm */}
         <div className={styles.arm} aria-hidden="true">
+          <div className={styles.armElbowJoin} />
           <div className={styles.armSeg1} />
           <div className={styles.armSeg2} />
           <div className={styles.armSeg3} />
           <div className={styles.armSeg4} />
+          <div className={styles.armEnd} />
         </div>
 
         {/* Header + Instrument Cluster */}
@@ -835,6 +837,7 @@ export function BridgeShell(props: Props) {
                             label="Output"
                             large
                             markdown
+                            frameless
                             streaming={Boolean(m.streaming)}
                           />
                           {dur > 0 && (
@@ -1127,6 +1130,18 @@ export function BridgeShell(props: Props) {
                     <span>Thinking</span>
                   </button>
                 </div>
+                <select
+                  aria-label="Persona"
+                  className={styles.dockSelect}
+                  value={personalityA}
+                  onChange={(e) => setPersonalityA(e.target.value)}
+                >
+                  {PERSONALITIES.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
                 <span className={styles.dockHint}>
                   ⏎ send · ⇧⏎ new line · Esc stop
                 </span>

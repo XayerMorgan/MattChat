@@ -16,6 +16,8 @@ type Props = {
   large?: boolean;
   /** Render text as sanitized Markdown HTML (Copy still copies raw text) */
   markdown?: boolean;
+  /** Omit outer card border/bar background when nested inside another card */
+  frameless?: boolean;
   /** Still generating */
   streaming?: boolean;
   className?: string;
@@ -28,6 +30,7 @@ export function CopyBox({
   hideIfEmpty = false,
   large = false,
   markdown = false,
+  frameless = false,
   streaming = false,
   className,
   placeholder = "Waiting for model output…",
@@ -70,7 +73,9 @@ export function CopyBox({
 
   return (
     <div
-      className={`${styles.wrap} ${large ? styles.large : ""} ${className || ""}`}
+      className={`${styles.wrap} ${large ? styles.large : ""} ${
+        frameless ? styles.frameless : ""
+      } ${className || ""}`}
     >
       <div className={styles.bar}>
         <span className={styles.label}>

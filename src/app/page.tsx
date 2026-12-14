@@ -386,10 +386,10 @@ export default function Home() {
     DEFAULT_LM_STUDIO_BASE_URL
   );
   const [layoutMode, setLayoutMode] = useState<"classic" | "bridge">(() => {
-    if (typeof window === "undefined") return "classic";
-    return window.localStorage.getItem("mattchat-layout") === "bridge"
-      ? "bridge"
-      : "classic";
+    if (typeof window === "undefined") return "bridge";
+    const saved = window.localStorage.getItem("mattchat-layout");
+    if (saved === "classic") return "classic";
+    return "bridge";
   });
   const switchLayout = useCallback((next: "classic" | "bridge") => {
     setLayoutMode(next);
@@ -4371,6 +4371,15 @@ export default function Home() {
             </button>
           </div>
           <div className={styles.topActions}>
+            <button
+              type="button"
+              className={styles.ghostBtn}
+              title="Switch to LCARS Bridge Console layout"
+              onClick={() => switchLayout("bridge")}
+            >
+              <Icon name="split" size={14} />
+              <span>Bridge</span>
+            </button>
             <button
               type="button"
               className={styles.ghostBtn}
