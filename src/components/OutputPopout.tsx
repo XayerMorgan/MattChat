@@ -7,9 +7,11 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 import { markdownToHtml, sanitizeHtml } from "@/lib/simpleMarkdown";
+import { useDialog } from "@/lib/useDialog";
 import styles from "./OutputPopout.module.css";
 
 export type RenderMode = "text" | "markdown" | "html";
@@ -38,46 +40,27 @@ export function OutputPopout({
   const titleId = useId();
   const [mode, setMode] = useState<RenderMode>("markdown");
   const [copied, setCopied] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
   /** Debounced body text so streaming does not thrash markdown DOM every token */
-  const [renderText, setRenderText] = useState("");
+  const [debouncedText, setDebouncedText] = useState("");
+  const panelRef = useRef<HTMLDivElement>(null);
   const mdRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const value = typeof text === "string" ? text : String(text ?? "");
+  const renderText = streaming ? debouncedText : value;
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  useDialog({ open, onClose, containerRef: panelRef });
 
-  // Debounce content into the preview while streaming; snap immediately when idle
+  // Debounce content into the preview while streaming
   useEffect(() => {
-    if (!open) return;
-    if (!streaming) {
-      setRenderText(value);
-      return;
-    }
-    const t = window.setTimeout(() => setRenderText(value), 180);
+    if (!open || !streaming) return;
+    const t = window.setTimeout(() => setDebouncedText(value), 180);
     return () => window.clearTimeout(t);
   }, [open, value, streaming]);
-
-  useEffect(() => {
-    if (open) setRenderText(value);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only snap when opening
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [open, onClose]);
 
   const onCopy = useCallback(async () => {
     if (!value.trim()) return;
@@ -152,10 +135,12 @@ export function OutputPopout({
       }}
     >
       <div
+        ref={panelRef}
         className={styles.panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
       >
         <header className={styles.header}>
           <div className={styles.headerLeft}>

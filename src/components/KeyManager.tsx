@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/Icon";
+import { useDialog } from "@/lib/useDialog";
 import {
   describeCustomBaseUrl,
   describeLmStudioBaseUrl,
@@ -520,6 +522,13 @@ export function KeyManager({
     </div>
   );
 
+  const modalRef = useRef<HTMLDivElement>(null);
+  useDialog({
+    open: Boolean(panelOnly && open),
+    onClose: () => setOpen(false),
+    containerRef: modalRef,
+  });
+
   if (panelOnly) {
     if (!open) return null;
     return (
@@ -532,7 +541,7 @@ export function KeyManager({
           if (e.target === e.currentTarget) setOpen(false);
         }}
       >
-        <div className={styles.modal}>
+        <div ref={modalRef} className={styles.modal} tabIndex={-1}>
           <div className={styles.modalHead}>
             <div>
               <div className={styles.modalTitle}>API keys &amp; config</div>
@@ -578,7 +587,7 @@ export function KeyManager({
   );
 }
 
-/** Compact button for the main top bar */
+/** Compact icon button for the main top bar */
 export function ApiKeysButton({
   configuredCount,
   onClick,
@@ -591,10 +600,15 @@ export function ApiKeysButton({
       type="button"
       className={styles.topBarBtn}
       onClick={onClick}
-      title="Manage Grok, OpenAI, LM Studio, and other API keys"
+      title="API keys & hosts"
+      aria-label={
+        typeof configuredCount === "number"
+          ? `API keys and hosts (${configuredCount} configured)`
+          : "API keys and hosts"
+      }
     >
-      API keys
-      {typeof configuredCount === "number" ? (
+      <Icon name="gear" size={16} />
+      {typeof configuredCount === "number" && configuredCount > 0 ? (
         <span className={styles.topBarCount}>{configuredCount}</span>
       ) : null}
     </button>

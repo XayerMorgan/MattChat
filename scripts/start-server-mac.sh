@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MattChat — run as a multi-user SERVER on a Mac (Studio / lab host)
-# Clients open http://THIS_MAC_LAN_IP:3010 and share this process.
+# Clients open http://THIS_MAC_LAN_IP:3000 and share this process.
 #
 # Usage:
 #   ./scripts/start-server-mac.sh

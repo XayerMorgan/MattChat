@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDialog } from "@/lib/useDialog";
 import {
   defaultChatFilename,
   defaultMetricsFilename,
@@ -61,6 +62,9 @@ export function ExportSessionModal({
     setAbQualityNote("");
   }, [open, defaults, metricsCount, messagesCount, mode]);
 
+  const modalRef = useRef<HTMLDivElement>(null);
+  useDialog({ open, onClose: onCancel, containerRef: modalRef });
+
   if (!open) return null;
 
   const canSave =
@@ -77,7 +81,7 @@ export function ExportSessionModal({
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <div className={styles.modal}>
+      <div ref={modalRef} className={styles.modal} tabIndex={-1}>
         <div className={styles.head}>
           <div>
             <div className={styles.title}>

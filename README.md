@@ -11,7 +11,7 @@ Local web chat client for a **shared LM Studio server** (and optional cloud APIs
 ### Pattern A — Local clients (default / team install)
 
 ```text
-  Each person's laptop runs MattChat → http://localhost:3010
+  Each person's laptop runs MattChat → http://localhost:3000
                  │
                  ▼
   Shared Mac Studio LM Studio → http://host:1234/v1
@@ -24,7 +24,7 @@ Local web chat client for a **shared LM Studio server** (and optional cloud APIs
 
 ### Pattern B — Shared MattChat server (optional later)
 
-Run MattChat **once** on the Mac Studio; everyone opens `http://studio-ip:3010`.
+Run MattChat **once** on the Mac Studio; everyone opens `http://studio-ip:3000`.
 
 ```bash
 ./scripts/start-server-mac.sh   # MATTCHAT_HOST_MODE=server, max 100 connections
@@ -85,7 +85,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned   # once if scripts are bloc
 
 Or double-click `scripts\start-windows.cmd`.
 
-Open: **http://localhost:3010**
+Open: **http://localhost:3000**
 
 ### 3. Point at your shared LM Studio host
 
@@ -122,7 +122,7 @@ What the scripts do:
 1. Check Node.js version  
 2. `npm install` on first run  
 3. Copy `.env.local.example` → `.env.local` if needed  
-4. Start MattChat on **http://localhost:3010**
+4. Start MattChat on **http://localhost:3000**
 
 Optional flags (Mac/Linux): `--public` bind LAN; `--share` temporary tunnel.  
 Windows: `-Public`, `-Share`.  
@@ -204,6 +204,6 @@ Optional env overrides (also gitignored via `.env*`):
 ```bash
 npm install
 cp .env.local.example .env.local   # Windows: copy .env.local.example .env.local
-npm run dev                        # http://localhost:3010
+npm run dev                        # http://localhost:3000
 npm run build && npm start         # production-style local run
 ```

@@ -1,7 +1,7 @@
 # MattChat server hosting (Mac Studio / lab host)
 
 Run **one** MattChat process that many people open in their browsers  
-(e.g. `http://mac-studio.lab:3010`), with capacity for **up to 100 concurrent** chat streams.
+(e.g. `http://mac-studio.lab:3000`), with capacity for **up to 100 concurrent** chat streams.
 
 You can still use the other pattern (everyone installs MattChat locally).  
 This doc is for **shared server mode**.
@@ -11,7 +11,7 @@ This doc is for **shared server mode**.
 | | **Local** (`MATTCHAT_HOST_MODE=local`) | **Server** (`MATTCHAT_HOST_MODE=server`) |
 |--|----------------------------------------|------------------------------------------|
 | Who runs MattChat | Each person’s laptop | One Mac Studio / lab machine |
-| Browser URL | `http://localhost:3010` | `http://<studio-ip>:3010` |
+| Browser URL | `http://localhost:3000` | `http://<studio-ip>:3000` |
 | Default max connections | 32 | **100** |
 | Capacity when full | Soft limit | HTTP **503** + `Retry-After` |
 | UI badge | **Local** | **Server** + `active/max` |
@@ -43,13 +43,13 @@ LM_STUDIO_BASE_URL=http://127.0.0.1:1234/v1
 
 npm install
 npm run build
-npm start   # listens on 0.0.0.0:3010
+npm start   # listens on 0.0.0.0:3000
 ```
 
 Tell users:
 
 ```text
-Open http://<THIS_MAC_LAN_IP>:3010
+Open http://<THIS_MAC_LAN_IP>:3000
 Provider: LM Studio
 Base URL: (default from server env, or paste Studio LM URL)
 Scan → chat
@@ -100,9 +100,9 @@ Returns the same fields plus live connection list, peaks, accept/reject counts.
 Example:
 
 ```bash
-curl -s http://localhost:3010/api/status | python3 -m json.tool
+curl -s http://localhost:3000/api/status | python3 -m json.tool
 curl -s -H "Authorization: Bearer $MATTCHAT_ADMIN_TOKEN" \
-  http://localhost:3010/api/admin/status | python3 -m json.tool
+  http://localhost:3000/api/admin/status | python3 -m json.tool
 ```
 
 ## Capacity model
@@ -122,7 +122,7 @@ curl -s -H "Authorization: Bearer $MATTCHAT_ADMIN_TOKEN" \
 ## Production tips on macOS
 
 1. Keep LM Studio Local Server running (or point at another host).
-2. Firewall: allow **TCP 3010** (MattChat) and **1234** (LM Studio if remote clients hit it directly — not required if only MattChat talks to LM Studio).
+2. Firewall: allow **TCP 3000** (MattChat) and **1234** (LM Studio if remote clients hit it directly — not required if only MattChat talks to LM Studio).
 3. Prefer `npm run build && npm start` (or `start-server-mac.sh`) over `next dev` for multi-user.
 4. Optional: `launchd` plist to start on boot.
 5. Set `MATTCHAT_ADMIN_TOKEN` if the host is on a shared network.

@@ -3,9 +3,12 @@
 import {
   useEffect,
   useId,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import { Icon } from "@/components/Icon";
+import { useDialog } from "@/lib/useDialog";
 import {
   APP_BRAND,
   appBuiltByLabel,
@@ -348,8 +351,11 @@ export function HelpPanel({
   onClientNameChange,
 }: Props) {
   const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<HelpSectionId>("start");
   const [draftName, setDraftName] = useState(clientName);
+
+  useDialog({ open, onClose, containerRef: panelRef });
 
   useEffect(() => {
     if (open) {
@@ -357,15 +363,6 @@ export function HelpPanel({
       setActive("start");
     }
   }, [open, clientName]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -386,10 +383,12 @@ export function HelpPanel({
       }}
     >
       <div
+        ref={panelRef}
         className={styles.panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
       >
         <header className={styles.header}>
           <div className={styles.headerBrand}>
@@ -505,21 +504,19 @@ export function HelpPanel({
   );
 }
 
-/** High-visibility Help control for the top-right actions. */
+/** Help icon button for the top-right actions. */
 export function HelpButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
       className={styles.helpBtn}
       onClick={onClick}
-      title="Help & features"
+      title="Help & features (?)"
       aria-label="Open help and features"
     >
-      <span className={styles.helpBtnGlow} aria-hidden />
       <span className={styles.helpBtnIcon} aria-hidden>
-        ?
+        <Icon name="help" size={16} />
       </span>
-      <span className={styles.helpBtnLabel}>Help</span>
     </button>
   );
 }

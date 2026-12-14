@@ -357,12 +357,16 @@
 }
 
 .linkish {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   border: none;
   background: transparent;
-  color: var(--accent);
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
   cursor: pointer;
   text-decoration: none;
 }
@@ -577,36 +581,58 @@
 
 .topbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.65rem 1rem;
-  padding: 0.75rem 1.25rem;
+  gap: 12px;
+  height: 68px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--border);
-  background: rgba(9, 11, 16, 0.78);
+  background: color-mix(in oklch, var(--bg-elevated) 90%, transparent);
   backdrop-filter: blur(12px);
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: 20;
+}
+
+.topbarSpacer {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+
+@media (max-width: 1023px) {
+  .topbar {
+    height: auto;
+    min-height: 68px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    gap: 8px 12px;
+  }
+
+  .topbarSpacer {
+    display: none;
+  }
 }
 
 .topbarMeta {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 2px;
   min-width: 0;
+  flex-shrink: 1;
 }
 
 .topbar h2 {
   margin: 0;
-  font-size: 0.95rem;
-  font-weight: 650;
+  font-size: 17.5px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .topbarSub {
-  font-size: 0.75rem;
+  font-size: 12px;
   color: var(--text-muted);
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1012,11 +1038,14 @@
 
 .advancedSummary {
   cursor: pointer;
-  font-size: 0.74rem;
-  font-weight: 800;
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #ffcc99;
+  color: var(--text-dim);
   list-style: none;
 }
 
@@ -1503,27 +1532,31 @@
 }
 
 .attachHelpBtn {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
-  background: var(--bg-soft);
-  color: var(--accent);
-  font-size: 0.75rem;
-  font-weight: 700;
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  margin-left: 0.2rem;
-  transition: all 0.15s ease;
+  margin-left: 4px;
+  transition:
+    background var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
 }
 
 .attachHelpBtn:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  transform: scale(1.08);
+  background: var(--bg-soft);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 .attachList {
@@ -1617,17 +1650,32 @@
 
 .sendBtn {
   border: none;
-  border-radius: 14px;
-  padding: 0.85rem 1.2rem;
+  border-radius: 12px;
+  min-height: 48px;
+  padding: 12px 20px;
+  font-size: 14px;
   font-weight: 700;
-  background: linear-gradient(135deg, #5b8cff, #8b5cff);
-  color: white;
+  background: linear-gradient(180deg, var(--accent-300), var(--accent));
+  color: var(--on-accent);
   min-width: 118px;
-  box-shadow: 0 8px 24px rgba(91, 140, 255, 0.25);
+  box-shadow: var(--hl), var(--shadow-1);
+  transition:
+    transform var(--dur-1) var(--ease-out),
+    filter var(--dur-2) var(--ease-out);
+}
+
+.sendBtn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.sendBtn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .sendBtn:disabled {
-  opacity: 0.45;
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-muted);
   cursor: not-allowed;
   box-shadow: none;
 }
@@ -1769,54 +1817,77 @@
    LCARS Mode (Star Trek Library Computer Access/Retrieval System)
    ============================================================ */
 .lcarsShell {
-  --bg: #000000;
-  --bg-elevated: #09090d;
-  --bg-panel: #0e0e14;
-  --bg-soft: #171722;
-  --border: #ff9900;
-  --border-strong: #cc99cc;
-  --text: #ffeedd;
-  --text-muted: #ffcc99;
-  --text-dim: #cc99cc;
-  --accent: #ff9900;
-  --accent-2: #cc99cc;
-  --accent-soft: rgba(255, 153, 0, 0.18);
-  --a: #ff9900;
-  --a-soft: rgba(255, 153, 0, 0.16);
-  --b: #99ccff;
-  --b-soft: rgba(153, 204, 255, 0.16);
-  background: #000000;
+  background: var(--bg);
 }
 
 .lcarsShell .sidebar {
-  background: #000000;
-  border-right: 6px solid #ff9900;
+  position: relative;
+  background: var(--bg-elevated);
+  border-right: 1px solid var(--border);
+}
+
+.lcarsShell .sidebar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(
+    to bottom,
+    var(--accent) 0 42%,
+    var(--text-dim) 42% 72%,
+    var(--b) 72% 100%
+  );
+  pointer-events: none;
+}
+
+.lcarsShell .main {
+  position: relative;
+}
+
+.lcarsShell .main::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(
+    to bottom,
+    var(--accent) 0 42%,
+    var(--text-dim) 42% 72%,
+    var(--b) 72% 100%
+  );
+  pointer-events: none;
+  z-index: 15;
 }
 
 .lcarsShell .topbar {
-  background: #000000;
-  border-bottom: 4px solid #cc99cc;
-  border-left: 12px solid #ff9900;
+  background: color-mix(in oklch, var(--bg-elevated) 90%, transparent);
+  border-bottom: 1px solid var(--border);
 }
 
-.lcarsShell .topbar h2,
+.lcarsShell .topbar h2 {
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
 .lcarsShell .sectionTitle,
 .lcarsShell .modalityTitle {
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #ff9900;
+  letter-spacing: 0.06em;
+  font-size: 12px;
+  color: var(--text-dim);
 }
 
 .lcarsShell .modelWindowBar {
-  background: #050508;
-  border-bottom: 3px solid #99ccff;
-  border-left: 12px solid #cc99cc;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
 }
 
 .lcarsShell .autopilotBar {
-  background: #08080e;
-  border-bottom: 3px solid #ff9900;
-  border-left: 12px solid #99ccff;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
 }
 
 .lcarsShell .windowModelCard,
@@ -1825,94 +1896,259 @@
 .lcarsShell .abPane,
 .lcarsShell .modalityBox,
 .lcarsShell .autopilotStarters {
-  background: #0a0a0f;
-  border-radius: 18px 4px 18px 4px;
-  border-color: rgba(255, 153, 0, 0.45);
+  background: var(--bg-elevated);
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-2), var(--hl);
 }
 
 .lcarsShell .windowModelCardA,
 .lcarsShell .autopilotTurnA,
 .lcarsShell .abPaneA {
-  border-left: 8px solid #ff9900;
+  border-top: 2px solid var(--accent);
 }
 
 .lcarsShell .windowModelCardB,
 .lcarsShell .autopilotTurnB,
 .lcarsShell .abPaneB {
-  border-left: 8px solid #99ccff;
+  border-top: 2px solid var(--b);
 }
 
 .lcarsShell .badgeA {
-  background: #ff9900;
-  color: #000000;
+  background: var(--accent);
+  color: var(--on-accent);
   border-radius: 999px;
-  font-weight: 900;
+  font-weight: 700;
 }
 
 .lcarsShell .badgeB {
-  background: #99ccff;
-  color: #000000;
+  background: var(--b);
+  color: var(--on-accent);
   border-radius: 999px;
-  font-weight: 900;
+  font-weight: 700;
 }
 
 .lcarsShell .mainModeGroup,
 .lcarsShell .modeToggle {
   border-radius: 999px;
-  border-color: #cc99cc;
-  background: #000000;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
 }
 
 .lcarsShell .mainModeBtn,
-.lcarsShell .modeBtn,
+.lcarsShell .modeBtn {
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 28px;
+}
+
 .lcarsShell .ghostBtn,
 .lcarsShell .iconBtn {
-  border-radius: 999px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 32px;
+  padding: 0 12px;
+}
+
+.lcarsShell .iconBtn {
+  width: 32px;
+  padding: 0;
+}
+
+.lcarsShell .ghostBtn:hover:not(:disabled),
+.lcarsShell .iconBtn:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg-soft);
 }
 
 .lcarsShell .mainModeBtnActive,
 .lcarsShell .mainModeBtn[aria-pressed="true"],
 .lcarsShell .modeBtnActive {
-  background: #ff9900;
-  color: #000000;
-  box-shadow: none;
-}
-
-.lcarsShell .ghostBtn,
-.lcarsShell .iconBtn {
-  border-color: #cc99cc;
-  color: #ffcc99;
+  background: linear-gradient(180deg, var(--accent-300), var(--accent));
+  color: var(--on-accent);
+  font-weight: 700;
+  box-shadow: var(--hl);
 }
 
 .lcarsShell .sendBtn {
-  border-radius: 999px;
-  background: #ff9900;
-  color: #000000;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-weight: 900;
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--accent-300), var(--accent));
+  color: var(--on-accent);
+  font-weight: 700;
+  box-shadow: var(--hl), var(--shadow-1);
+}
+
+.lcarsShell .sendBtn:disabled {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-muted);
   box-shadow: none;
 }
 
 .lcarsShell .sendBtnStop,
 .lcarsShell .autopilotStopBtn {
-  background: #ff6666;
-  color: #000000;
-  border-color: #ff6666;
-  border-radius: 999px;
+  background: var(--danger);
+  color: var(--on-accent);
+  border: none;
+  border-radius: 12px;
+  font-weight: 700;
 }
 
 .lcarsShell .composer {
-  background: #000000;
-  border-top: 4px solid #ff9900;
-  border-left: 12px solid #99ccff;
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--border);
 }
 
 .lcarsShell .composer textarea {
-  background: #0a0a0f;
-  border-color: #cc99cc;
-  border-radius: 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+}
+
+.sessionTokens {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 176px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.liveSummaryLine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+
+.moreMenuWrap {
+  position: relative;
+}
+
+.moreMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 180px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-3);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.moreMenuItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.moreMenuItem:hover:not(:disabled) {
+  background: var(--bg-soft);
+}
+
+.moreMenuItem:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.moreMenuDanger {
+  color: var(--danger);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.lcarsStandbyReady {
+  background: color-mix(in oklch, var(--success, #34d399) 18%, transparent) !important;
+  color: var(--success, #34d399) !important;
+  border-color: color-mix(in oklch, var(--success, #34d399) 45%, transparent) !important;
+}
+
+.lcarsStandbyOffline {
+  background: color-mix(in oklch, var(--danger, #ff6666) 15%, transparent) !important;
+  color: var(--danger, #ff6666) !important;
+  border-color: color-mix(in oklch, var(--danger, #ff6666) 45%, transparent) !important;
+}
+
+.lcarsStandbyScanning {
+  background: color-mix(in oklch, var(--warn, #ffcc66) 16%, transparent) !important;
+  color: var(--warn, #ffcc66) !important;
+  border-color: color-mix(in oklch, var(--warn, #ffcc66) 45%, transparent) !important;
+}
+
+.emptyHostRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 440px;
+  margin-top: 8px;
+}
+
+.emptyHostInput {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong, #555);
+  background: var(--bg-panel, #18181f);
+  color: var(--text, #f2ede6);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 13px;
+}
+
+.emptyHostScanBtn {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(180deg, var(--accent-300, #ffd28a), var(--accent, #ff9900));
+  color: var(--on-accent, #1a1510);
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.emptyHostScanBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

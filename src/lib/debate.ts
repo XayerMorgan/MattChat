@@ -1,4 +1,4 @@
-/** Debate & A/B aggregation, speed-basis calculation, and AI Referee helpers. */
+/** Debate & A/B aggregation, speed-equation calculation, and AI Referee helpers. */
 
 import type { ChatMessage } from "./providers";
 
@@ -41,6 +41,7 @@ export type SpeedBasisResult = {
   throughputWinner?: "a" | "b" | "tie";
   throughputSummary?: string;
   overallSpeedWinner?: "a" | "b" | "tie";
+  equationSummary: string;
   overallSummary: string;
 };
 
@@ -55,9 +56,14 @@ function fmtTok(n?: number | null): string {
   return n.toLocaleString();
 }
 
+function fmtTps(tps?: number | null): string {
+  if (tps == null || tps <= 0) return "—";
+  return `${Math.round(tps)} tok/s`;
+}
+
 /**
  * Compute an objective speed & efficiency comparison between Side A and Side B
- * with explicit numeric deltas so the user can see the exact basis.
+ * combining total aggregate response time, answer TTFT, and token speed (tok/s).
  */
 export function computeSpeedBasis(
   a: SpeedMetricInput,
@@ -99,7 +105,12 @@ export function computeSpeedBasis(
 
   let throughputWinner: "a" | "b" | "tie" | undefined;
   let throughputSummary: string | undefined;
-  if (a.tokensPerSec != null && b.tokensPerSec != null && a.tokensPerSec > 0 && b.tokensPerSec > 0) {
+  if (
+    a.tokensPerSec != null &&
+    b.tokensPerSec != null &&
+    a.tokensPerSec > 0 &&
+    b.tokensPerSec > 0
+  ) {
     const diff = Math.abs(a.tokensPerSec - b.tokensPerSec);
     if (diff < 1) {
       throughputWinner = "tie";
@@ -113,14 +124,62 @@ export function computeSpeedBasis(
     }
   }
 
-  let overallSpeedWinner: "a" | "b" | "tie" | undefined = durationWinner;
-  if (!overallSpeedWinner) overallSpeedWinner = answerTtftWinner;
-  if (!overallSpeedWinner) overallSpeedWinner = throughputWinner;
+  // Score speed equation across Total Time, Token Speed, and Answer TTFT
+  let scoreA = 0;
+  let scoreB = 0;
+  if (durationWinner === "a") scoreA += 2;
+  else if (durationWinner === "b") scoreB += 2;
+  if (throughputWinner === "a") scoreA += 2;
+  else if (throughputWinner === "b") scoreB += 2;
+  if (answerTtftWinner === "a") scoreA += 1;
+  else if (answerTtftWinner === "b") scoreB += 1;
+
+  let overallSpeedWinner: "a" | "b" | "tie" | undefined;
+  if (scoreA > 0 || scoreB > 0) {
+    overallSpeedWinner =
+      scoreA === scoreB ? "tie" : scoreA > scoreB ? "a" : "b";
+  } else {
+    overallSpeedWinner = durationWinner ?? throughputWinner ?? answerTtftWinner;
+  }
+
+  const equationParts: string[] = [];
+  if (a.durationMs != null && b.durationMs != null) {
+    equationParts.push(
+      `Total Time: ${a.label} ${fmtMs(a.durationMs)} vs ${b.label} ${fmtMs(b.durationMs)}`
+    );
+  }
+  if (
+    a.tokensPerSec != null &&
+    b.tokensPerSec != null &&
+    (a.tokensPerSec > 0 || b.tokensPerSec > 0)
+  ) {
+    equationParts.push(
+      `Token Speed: ${a.label} ${fmtTps(a.tokensPerSec)} vs ${b.label} ${fmtTps(b.tokensPerSec)}`
+    );
+  }
+  if (aAns != null && bAns != null) {
+    equationParts.push(
+      `Answer TTFT: ${a.label} ${fmtMs(aAns)} vs ${b.label} ${fmtMs(bAns)}`
+    );
+  }
+
+  const winnerModelName =
+    overallSpeedWinner === "a"
+      ? `Side A (${a.label})`
+      : overallSpeedWinner === "b"
+        ? `Side B (${b.label})`
+        : overallSpeedWinner === "tie"
+          ? "Tie"
+          : "Pending";
+
+  const equationSummary = equationParts.length
+    ? `Speed Winner: ${winnerModelName} — ${equationParts.join(" | ")}`
+    : "Waiting for both sides to finish timing.";
 
   const overallSummary =
     durationSummary ||
-    answerTtftSummary ||
     throughputSummary ||
+    answerTtftSummary ||
     "Waiting for both sides to finish timing.";
 
   return {
@@ -131,6 +190,7 @@ export function computeSpeedBasis(
     throughputWinner,
     throughputSummary,
     overallSpeedWinner,
+    equationSummary,
     overallSummary,
   };
 }
@@ -181,9 +241,11 @@ export type AggregateDebateOptions = {
 };
 
 /**
- * Aggregate an entire A↔B debate session into a single consolidated two-stack Markdown report:
- * Stack 1: Technical Data & Token Telemetry
- * Stack 2: Actual Output & Assessment
+ * Aggregate an entire A↔B debate session into a single consolidated Markdown report:
+ * - Prominent Topic at the top
+ * - Stack 1: Technical Data, Token Speed, Aggregate Response Time & Speed Equation
+ * - Stack 2: Assessment & AI Referee Verdict (naming the compared models)
+ * - Appended Full Debate Transcript at the end
  */
 export function aggregateDebateMarkdown(opts: AggregateDebateOptions): string {
   const out: string[] = [];
@@ -194,13 +256,17 @@ export function aggregateDebateMarkdown(opts: AggregateDebateOptions): string {
   const turnsA = completedTurns.filter((t) => t.speaker === "a");
   const turnsB = completedTurns.filter((t) => t.speaker === "b");
 
+  const modelAName = opts.sideA.model || opts.sideA.label || "Session A";
+  const modelBName = opts.sideB.model || opts.sideB.label || "Session B";
+
   const sumDuration = (list: DebateTurnInput[]) =>
     list.reduce((acc, t) => acc + (t.timing?.durationMs ?? 0), 0);
   const avgDuration = (list: DebateTurnInput[]) => {
     const valid = list.filter((t) => t.timing?.durationMs != null);
     if (!valid.length) return null;
     return Math.round(
-      valid.reduce((acc, t) => acc + (t.timing?.durationMs ?? 0), 0) / valid.length
+      valid.reduce((acc, t) => acc + (t.timing?.durationMs ?? 0), 0) /
+        valid.length
     );
   };
   const avgAnsTtft = (list: DebateTurnInput[]) => {
@@ -227,6 +293,12 @@ export function aggregateDebateMarkdown(opts: AggregateDebateOptions): string {
           (t.tokens?.outTokens ?? 0) + (t.tokens?.thinkingTokens ?? 0)),
       0
     );
+  const aggTps = (list: DebateTurnInput[], totalMs: number) => {
+    if (totalMs <= 0) return null;
+    const tok = sumOutTok(list) + sumThinkTok(list);
+    if (tok <= 0) return null;
+    return Math.round((tok / (totalMs / 1000)) * 10) / 10;
+  };
 
   const durA = sumDuration(turnsA);
   const durB = sumDuration(turnsB);
@@ -234,50 +306,56 @@ export function aggregateDebateMarkdown(opts: AggregateDebateOptions): string {
   const avgDurB = avgDuration(turnsB);
   const avgTtftA = avgAnsTtft(turnsA);
   const avgTtftB = avgAnsTtft(turnsB);
+  const tpsA = aggTps(turnsA, durA);
+  const tpsB = aggTps(turnsB, durB);
 
   const speedBasis = computeSpeedBasis(
     {
-      label: opts.sideA.model || opts.sideA.label,
-      durationMs: avgDurA,
+      label: modelAName,
+      durationMs: durA > 0 ? durA : null,
       answerTtftMs: avgTtftA,
+      tokensPerSec: tpsA,
     },
     {
-      label: opts.sideB.model || opts.sideB.label,
-      durationMs: avgDurB,
+      label: modelBName,
+      durationMs: durB > 0 ? durB : null,
       answerTtftMs: avgTtftB,
+      tokensPerSec: tpsB,
     }
   );
 
   out.push("# MattChat Debate Report");
   out.push("");
+  out.push(`- **Topic:** ${opts.topic?.trim() || "*(No topic provided)*"}`);
+  out.push(
+    `- **Models Compared:** **Session A:** \`${modelAName}\` (${opts.sideA.provider}) vs **Session B:** \`${modelBName}\` (${opts.sideB.provider})`
+  );
+  out.push(`- **Total Turns:** ${completedTurns.length}`);
   out.push(`- **Exported:** ${new Date().toISOString()}`);
   if (opts.sessionId) out.push(`- **Session:** \`${opts.sessionId}\``);
-  out.push(`- **Total Turns:** ${completedTurns.length}`);
-  if (opts.topic?.trim()) {
-    out.push(`- **Topic:** ${opts.topic.trim()}`);
-  }
   out.push("");
 
-  // ── STACK 1: TECHNICAL DATA & TOKEN TELEMETRY ──
-  out.push("## Stack 1 — Technical Data & Token Telemetry");
+  // ── STACK 1: TECHNICAL DATA, TOKEN SPEED & TELEMETRY ──
+  out.push("## Stack 1 — Technical Data, Token Speed & Telemetry");
   out.push("");
-  out.push("### Debater Profiles & Performance");
-  out.push("");
-  out.push("| Metric | Session A | Session B |");
+  out.push("| Metric | Session A (`" + modelAName + "`) | Session B (`" + modelBName + "`) |");
   out.push("|---|---|---|");
-  out.push(`| **Provider** | \`${opts.sideA.provider}\` | \`${opts.sideB.provider}\` |`);
   out.push(
-    `| **Model** | \`${opts.sideA.model || "loaded"}\` | \`${opts.sideB.model || "loaded"}\` |`
+    `| **Provider** | \`${opts.sideA.provider}\` | \`${opts.sideB.provider}\` |`
   );
+  out.push(`| **Model** | \`${modelAName}\` | \`${modelBName}\` |`);
   out.push(
     `| **Personality** | ${opts.sideA.personality} | ${opts.sideB.personality} |`
   );
   out.push(`| **Turns** | ${turnsA.length} | ${turnsB.length} |`);
   out.push(
-    `| **Total Duration** | ${durA ? fmtMs(durA) : "—"} | ${durB ? fmtMs(durB) : "—"} |`
+    `| **Total Aggregate Response Time** | ${durA ? fmtMs(durA) : "—"} | ${durB ? fmtMs(durB) : "—"} |`
   );
   out.push(
-    `| **Avg Duration / Turn** | ${fmtMs(avgDurA)} | ${fmtMs(avgDurB)} |`
+    `| **Avg Time / Turn** | ${fmtMs(avgDurA)} | ${fmtMs(avgDurB)} |`
+  );
+  out.push(
+    `| **Aggregate Token Speed** | ${fmtTps(tpsA)} | ${fmtTps(tpsB)} |`
   );
   out.push(
     `| **Avg Answer TTFT** | ${fmtMs(avgTtftA)} | ${fmtMs(avgTtftB)} |`
@@ -301,42 +379,89 @@ export function aggregateDebateMarkdown(opts: AggregateDebateOptions): string {
   }
   out.push("");
 
-  out.push("### Speed & Efficiency Basis");
+  out.push("### Speed & Efficiency Equation");
   out.push("");
+  out.push(`- **Summary:** ${speedBasis.equationSummary}`);
   if (speedBasis.durationSummary) {
-    out.push(`- **Avg Turn Duration:** ${speedBasis.durationSummary}`);
+    out.push(`- **Total Aggregate Response Time:** ${speedBasis.durationSummary}`);
+  }
+  if (speedBasis.throughputSummary) {
+    out.push(`- **Token Speed:** ${speedBasis.throughputSummary}`);
   }
   if (speedBasis.answerTtftSummary) {
     out.push(`- **Avg Answer TTFT:** ${speedBasis.answerTtftSummary}`);
   }
-  if (!speedBasis.durationSummary && !speedBasis.answerTtftSummary) {
-    out.push("- *Not enough timing data across both sides yet.*");
+  out.push("");
+
+  // ── STACK 2: ASSESSMENT & AI REFEREE VERDICT ──
+  out.push("## Stack 2 — Assessment & AI Referee Verdict");
+  out.push("");
+  if (opts.verdict && (opts.verdict.content.trim() || opts.verdict.error)) {
+    const winLabel =
+      opts.verdict.winner === "a"
+        ? `Session A (\`${modelAName}\`)`
+        : opts.verdict.winner === "b"
+          ? `Session B (\`${modelBName}\`)`
+          : opts.verdict.winner === "tie"
+            ? "Tie / Draw"
+            : "Pending";
+    out.push(`- **Referee:** ${opts.verdict.sourceLabel}`);
+    if (opts.verdict.model) out.push(`- **Referee Model:** \`${opts.verdict.model}\``);
+    if (opts.verdict.criteria?.trim()) {
+      out.push(`- **Judging Focus:** ${opts.verdict.criteria.trim()}`);
+    }
+    out.push(`- **Overall Winner:** ${winLabel}`);
+    if (opts.verdict.timing?.durationMs != null) {
+      out.push(
+        `*Duration ${fmtMs(opts.verdict.timing.durationMs)}` +
+          (opts.verdict.timing.ttftMs != null
+            ? ` · TTFT ${fmtMs(opts.verdict.timing.ttftMs)}`
+            : "") +
+          "*"
+      );
+    }
+    out.push("");
+    if (opts.verdict.error) {
+      out.push(`**Error:** ${opts.verdict.error}`);
+      out.push("");
+    }
+    if (opts.verdict.thinking?.trim()) {
+      out.push("<details><summary>Referee Thinking</summary>");
+      out.push("");
+      out.push(opts.verdict.thinking.trim());
+      out.push("");
+      out.push("</details>");
+      out.push("");
+    }
+    out.push(opts.verdict.content || "");
+    out.push("");
+  } else {
+    out.push("*AI Referee verdict has not been run yet.*");
+    out.push("");
   }
-  out.push("");
 
-  // ── STACK 2: ACTUAL OUTPUT & ASSESSMENT ──
-  out.push("## Stack 2 — Actual Output & Assessment");
+  // ── APPENDED FULL DEBATE TRANSCRIPT ──
+  out.push("---");
   out.push("");
-
+  out.push("## Full Debate Transcript");
+  out.push("");
   if (opts.topic?.trim()) {
-    out.push("### Topic / Opening Prompt");
-    out.push("");
-    out.push(opts.topic.trim());
+    out.push(`**Topic:** ${opts.topic.trim()}`);
     out.push("");
   }
-
-  out.push("### Debate Turns");
-  out.push("");
 
   if (opts.turns.length === 0) {
     out.push("*No debate turns recorded yet.*");
     out.push("");
   } else {
     for (const t of opts.turns) {
+      const turnModel =
+        t.model || (t.speaker === "a" ? modelAName : modelBName);
       out.push(
-        `#### Turn ${t.turn} — Session ${t.speaker.toUpperCase()} (${t.model || t.label})`
+        `### Turn ${t.turn} — Session ${t.speaker.toUpperCase()} (\`${turnModel}\`)`
       );
       const metaBits: string[] = [];
+      if (t.timing?.startIso) metaBits.push(`At: ${t.timing.startIso}`);
       if (t.timing?.durationMs != null) {
         metaBits.push(`Duration: ${fmtMs(t.timing.durationMs)}`);
       }
@@ -366,51 +491,6 @@ export function aggregateDebateMarkdown(opts: AggregateDebateOptions): string {
       out.push(t.content || "");
       out.push("");
     }
-  }
-
-  if (opts.verdict && (opts.verdict.content.trim() || opts.verdict.error)) {
-    out.push("---");
-    out.push("");
-    out.push("### AI Referee Verdict");
-    out.push("");
-    out.push(`- **Referee:** ${opts.verdict.sourceLabel}`);
-    if (opts.verdict.model) out.push(`- **Model:** \`${opts.verdict.model}\``);
-    if (opts.verdict.criteria?.trim()) {
-      out.push(`- **Judging Focus:** ${opts.verdict.criteria.trim()}`);
-    }
-    if (opts.verdict.winner) {
-      out.push(
-        `- **Quality Winner:** ${
-          opts.verdict.winner === "tie"
-            ? "Tie / Draw"
-            : `Session ${opts.verdict.winner.toUpperCase()}`
-        }`
-      );
-    }
-    if (opts.verdict.timing?.durationMs != null) {
-      out.push(
-        `*Duration ${fmtMs(opts.verdict.timing.durationMs)}` +
-          (opts.verdict.timing.ttftMs != null
-            ? ` · TTFT ${fmtMs(opts.verdict.timing.ttftMs)}`
-            : "") +
-          "*"
-      );
-    }
-    out.push("");
-    if (opts.verdict.error) {
-      out.push(`**Error:** ${opts.verdict.error}`);
-      out.push("");
-    }
-    if (opts.verdict.thinking?.trim()) {
-      out.push("<details><summary>Referee Thinking</summary>");
-      out.push("");
-      out.push(opts.verdict.thinking.trim());
-      out.push("");
-      out.push("</details>");
-      out.push("");
-    }
-    out.push(opts.verdict.content || "");
-    out.push("");
   }
 
   return out.join("\n");
@@ -456,23 +536,28 @@ export type ConsolidatedAbReportOptions = {
 
 /**
  * Build a consolidated Two-Stack Markdown Report for a single A/B comparison:
- * Stack 1: Technical Data, Token Telemetry & Speed Winner Basis
- * Stack 2: Actual Output & Assessment (Human Vote + AI Referee Verdict)
+ * - Prominent Prompt / Topic at the top
+ * - Stack 1: Technical Data, Token Speed, Aggregate Time & Speed Winner Equation
+ * - Stack 2: Assessment (Human Vote + AI Referee Verdict naming compared models)
+ * - Appended Full Side A & Side B Outputs
  */
 export function buildConsolidatedAbReportMarkdown(
   opts: ConsolidatedAbReportOptions
 ): string {
   const out: string[] = [];
+  const modelAName = opts.sideA.model || opts.sideA.label || "Side A";
+  const modelBName = opts.sideB.model || opts.sideB.label || "Side B";
+
   const speedBasis = computeSpeedBasis(
     {
-      label: opts.sideA.model || opts.sideA.label,
+      label: modelAName,
       durationMs: opts.sideA.durationMs,
       ttftMs: opts.sideA.ttftMs,
       answerTtftMs: opts.sideA.answerTtftMs,
       tokensPerSec: opts.sideA.tokens?.tokensPerSec,
     },
     {
-      label: opts.sideB.model || opts.sideB.label,
+      label: modelBName,
       durationMs: opts.sideB.durationMs,
       ttftMs: opts.sideB.ttftMs,
       answerTtftMs: opts.sideB.answerTtftMs,
@@ -482,38 +567,40 @@ export function buildConsolidatedAbReportMarkdown(
 
   out.push("# MattChat A/B Comparison Report");
   out.push("");
+  out.push(`- **Topic / Prompt:** ${opts.prompt?.trim() || "*(Empty prompt)*"}`);
+  out.push(
+    `- **Models Compared:** **Side A:** \`${modelAName}\` (${opts.sideA.provider}) vs **Side B:** \`${modelBName}\` (${opts.sideB.provider})`
+  );
   out.push(`- **Exported:** ${new Date().toISOString()}`);
   if (opts.startIso) out.push(`- **Run Started:** ${opts.startIso}`);
   if (opts.sessionId) out.push(`- **Session:** \`${opts.sessionId}\``);
   out.push("");
 
-  // ── STACK 1: TECHNICAL DATA & TOKEN TELEMETRY ──
-  out.push("## Stack 1 — Technical Data & Token Telemetry");
+  // ── STACK 1: TECHNICAL DATA, TOKEN SPEED & TELEMETRY ──
+  out.push("## Stack 1 — Technical Data, Token Speed & Telemetry");
   out.push("");
-  out.push("| Metric | Side A | Side B |");
+  out.push(`| Metric | Side A (\`${modelAName}\`) | Side B (\`${modelBName}\`) |`);
   out.push("|---|---|---|");
   out.push(
     `| **Provider** | \`${opts.sideA.provider}\` | \`${opts.sideB.provider}\` |`
   );
-  out.push(
-    `| **Model** | \`${opts.sideA.model || "loaded"}\` | \`${opts.sideB.model || "loaded"}\` |`
-  );
+  out.push(`| **Model** | \`${modelAName}\` | \`${modelBName}\` |`);
   if (opts.sideA.personality || opts.sideB.personality) {
     out.push(
       `| **Personality** | ${opts.sideA.personality || "—"} | ${opts.sideB.personality || "—"} |`
     );
   }
   out.push(
-    `| **Total Duration** | ${fmtMs(opts.sideA.durationMs)} | ${fmtMs(opts.sideB.durationMs)} |`
+    `| **Total Time to Respond** | ${fmtMs(opts.sideA.durationMs)} | ${fmtMs(opts.sideB.durationMs)} |`
+  );
+  out.push(
+    `| **Token Speed** | ${fmtTps(opts.sideA.tokens?.tokensPerSec)} | ${fmtTps(opts.sideB.tokens?.tokensPerSec)} |`
   );
   out.push(
     `| **Raw TTFT** | ${fmtMs(opts.sideA.ttftMs)} | ${fmtMs(opts.sideB.ttftMs)} |`
   );
   out.push(
     `| **Answer TTFT** | ${fmtMs(opts.sideA.answerTtftMs ?? opts.sideA.ttftMs)} | ${fmtMs(opts.sideB.answerTtftMs ?? opts.sideB.ttftMs)} |`
-  );
-  out.push(
-    `| **Throughput** | ${opts.sideA.tokens?.tokensPerSec ? `${Math.round(opts.sideA.tokens.tokensPerSec)} tok/s` : "—"} | ${opts.sideB.tokens?.tokensPerSec ? `${Math.round(opts.sideB.tokens.tokensPerSec)} tok/s` : "—"} |`
   );
   out.push(
     `| **Tokens Out** | ${fmtTok(opts.sideA.tokens?.outTokens)} | ${fmtTok(opts.sideB.tokens?.outTokens)} |`
@@ -537,77 +624,47 @@ export function buildConsolidatedAbReportMarkdown(
   }
   out.push("");
 
-  out.push("### Speed & Efficiency Basis");
+  out.push("### Speed & Efficiency Equation");
   out.push("");
+  out.push(`- **Summary:** ${speedBasis.equationSummary}`);
   if (speedBasis.durationSummary) {
-    out.push(`- **Total Duration:** ${speedBasis.durationSummary}`);
+    out.push(`- **Total Response Time:** ${speedBasis.durationSummary}`);
+  }
+  if (speedBasis.throughputSummary) {
+    out.push(`- **Token Speed:** ${speedBasis.throughputSummary}`);
   }
   if (speedBasis.answerTtftSummary) {
     out.push(`- **Answer TTFT:** ${speedBasis.answerTtftSummary}`);
   }
-  if (speedBasis.throughputSummary) {
-    out.push(`- **Throughput:** ${speedBasis.throughputSummary}`);
-  }
   out.push("");
 
-  // ── STACK 2: ACTUAL OUTPUT & ASSESSMENT ──
-  out.push("## Stack 2 — Actual Output & Assessment");
-  out.push("");
-  out.push("### Prompt");
-  out.push("");
-  out.push(opts.prompt || "");
-  out.push("");
-
-  for (const [label, side] of [
-    ["Side A", opts.sideA],
-    ["Side B", opts.sideB],
-  ] as const) {
-    out.push(`### ${label} Output — \`${side.model || side.label}\``);
-    out.push("");
-    if (side.error) {
-      out.push(`**Error:** ${side.error}`);
-      out.push("");
-    }
-    if (side.thinking?.trim()) {
-      out.push("<details><summary>Reasoning / Thinking</summary>");
-      out.push("");
-      out.push(side.thinking.trim());
-      out.push("");
-      out.push("</details>");
-      out.push("");
-    }
-    out.push(side.text || "");
-    out.push("");
-  }
-
-  out.push("---");
-  out.push("");
-  out.push("### Assessment");
+  // ── STACK 2: ASSESSMENT ──
+  out.push("## Stack 2 — Assessment");
   out.push("");
   out.push(
     `- **Human Vote:** ${
       opts.humanVote
         ? opts.humanVote === "tie"
           ? "Tie / Draw"
-          : `Side ${opts.humanVote.toUpperCase()} (${opts.humanVote === "a" ? opts.sideA.model || opts.sideA.label : opts.sideB.model || opts.sideB.label})`
+          : `Side ${opts.humanVote.toUpperCase()} (\`${opts.humanVote === "a" ? modelAName : modelBName}\`)`
         : "Not voted"
     }`
   );
   if (opts.verdict && (opts.verdict.content.trim() || opts.verdict.error)) {
+    const winLabel =
+      opts.verdict.winner === "a"
+        ? `Side A (\`${modelAName}\`)`
+        : opts.verdict.winner === "b"
+          ? `Side B (\`${modelBName}\`)`
+          : opts.verdict.winner === "tie"
+            ? "Tie / Draw"
+            : "Pending";
     out.push(`- **AI Referee:** ${opts.verdict.sourceLabel}`);
     if (opts.verdict.model) out.push(`- **Referee Model:** \`${opts.verdict.model}\``);
     if (opts.verdict.criteria?.trim()) {
       out.push(`- **Judging Focus:** ${opts.verdict.criteria.trim()}`);
     }
-    if (opts.verdict.winner) {
-      out.push(
-        `- **Quality Winner:** ${
-          opts.verdict.winner === "tie"
-            ? "Tie / Draw"
-            : `Side ${opts.verdict.winner.toUpperCase()}`
-        }`
-      );
-    }
+    out.push(`- **Overall Winner:** ${winLabel}`);
     out.push("");
     if (opts.verdict.error) {
       out.push(`**Referee Error:** ${opts.verdict.error}`);
@@ -628,6 +685,41 @@ export function buildConsolidatedAbReportMarkdown(
     out.push("");
   }
 
+  // ── APPENDED FULL OUTPUTS / TRANSCRIPT ──
+  out.push("---");
+  out.push("");
+  out.push("## Full Outputs Transcript");
+  out.push("");
+  out.push("### Prompt");
+  out.push("");
+  out.push(opts.prompt || "");
+  out.push("");
+
+  for (const [label, side, modelName] of [
+    ["Side A", opts.sideA, modelAName],
+    ["Side B", opts.sideB, modelBName],
+  ] as const) {
+    out.push(`### ${label} Output — \`${modelName}\``);
+    out.push(
+      `*Time: ${fmtMs(side.durationMs)} · Speed: ${fmtTps(side.tokens?.tokensPerSec)} · Out: ${fmtTok(side.tokens?.outTokens)} tok*`
+    );
+    out.push("");
+    if (side.error) {
+      out.push(`**Error:** ${side.error}`);
+      out.push("");
+    }
+    if (side.thinking?.trim()) {
+      out.push("<details><summary>Reasoning / Thinking</summary>");
+      out.push("");
+      out.push(side.thinking.trim());
+      out.push("");
+      out.push("</details>");
+      out.push("");
+    }
+    out.push(side.text || "");
+    out.push("");
+  }
+
   return out.join("\n");
 }
 
@@ -641,16 +733,17 @@ export function buildRefereeMessages(
   const focus = customCriteria?.trim();
   const system = [
     "You are an impartial, rigorous AI Debate Referee.",
-    "You have been given the complete consolidated debate report between Session A and Session B.",
-    "Evaluate both debaters fairly based only on the arguments, evidence, rebuttals, and clarity shown in the transcript.",
+    "You have been given a consolidated debate report between Session A and Session B, including the exact model names, Stack 1 telemetry (token speed in tok/s, total aggregate response time, answer TTFT, and token counts), and the full debate transcript.",
+    "Evaluate both models on BOTH answer quality (arguments, evidence, rebuttals, clarity) AND performance efficiency (token speed tok/s and total aggregate time to respond) as part of the winning equation.",
     "",
     "Structure your judgment clearly in Markdown using these sections:",
-    "1. **Winner:** Start with a single clear line: `Winner: Session A`, `Winner: Session B`, or `Winner: Tie`.",
-    "2. **Scorecard:** A Markdown table scoring Session A vs Session B (0–10) on: Argumentation & Logic, Evidence & Specificity, Rebuttal & Engagement, Clarity & Persuasiveness, and Total (/40).",
-    "3. **Session A — Strengths & Weaknesses**",
-    "4. **Session B — Strengths & Weaknesses**",
-    "5. **Key Turning Points:** Cite specific turns where the debate shifted.",
-    "6. **Final Ruling:** Concise 2–4 sentence synthesis explaining why the winner prevailed (or why it is a tie).",
+    "1. **Winner:** Start with a single clear line naming both the side and the model, e.g. `Winner: Session A (<model>)`, `Winner: Session B (<model>)`, or `Winner: Tie`.",
+    "2. **Scorecard:** A Markdown table scoring Session A (<model>) vs Session B (<model>) (0–10) on: Argumentation & Logic, Evidence & Specificity, Rebuttal & Engagement, Clarity & Persuasiveness, Speed & Efficiency (tok/s & total response time), and Total (/50).",
+    "3. **Speed & Response-Time Factor:** Explicitly compare token speed (tok/s) and total aggregate response time between the two models and state how that affected your decision.",
+    "4. **Session A (<model>) — Strengths & Weaknesses**",
+    "5. **Session B (<model>) — Strengths & Weaknesses**",
+    "6. **Key Turning Points:** Cite specific turns where the debate shifted.",
+    "7. **Final Ruling:** Concise 2–4 sentence synthesis naming the winning model and why it prevailed overall.",
     focus ? `\nAdditional judging focus from the user: ${focus}` : "",
   ]
     .filter(Boolean)
@@ -682,16 +775,16 @@ export function buildAbRefereeMessages(
   const focus = customCriteria?.trim();
   const system = [
     "You are an impartial, rigorous AI Output Referee.",
-    "You have been given a consolidated A/B comparison report with technical telemetry and both Side A and Side B outputs.",
-    "Judge which model produced the better response overall based on accuracy, completeness, clarity, helpfulness, and adherence to the prompt (and note any speed/efficiency tradeoff from Stack 1).",
+    "You have been given a consolidated A/B comparison report with the exact model names, Stack 1 telemetry (token speed tok/s, total time to respond, answer TTFT, token counts), and both Side A and Side B outputs.",
+    "Judge which model did better overall by weighing BOTH output quality (accuracy, completeness, clarity, usefulness) AND speed/efficiency (token speed tok/s and total response time) as part of the equation.",
     "",
     "Structure your judgment clearly in Markdown using these sections:",
-    "1. **Winner:** Start with a single clear line: `Winner: Session A`, `Winner: Session B`, or `Winner: Tie`.",
-    "2. **Scorecard:** A Markdown table scoring Side A vs Side B (0–10) on: Accuracy & Depth, Completeness, Clarity & Structure, Usefulness, and Total (/40).",
-    "3. **Side A — Strengths & Weaknesses**",
-    "4. **Side B — Strengths & Weaknesses**",
-    "5. **Speed vs Quality Tradeoff:** Briefly note whether the faster model also gave the better answer.",
-    "6. **Final Ruling:** Concise 2–3 sentence verdict.",
+    "1. **Winner:** Start with a single clear line naming both the side and the model, e.g. `Winner: Session A (<model>)`, `Winner: Session B (<model>)`, or `Winner: Tie`.",
+    "2. **Scorecard:** A Markdown table scoring Side A (<model>) vs Side B (<model>) (0–10) on: Accuracy & Depth, Completeness, Clarity & Structure, Usefulness, Speed & Efficiency (tok/s & total time), and Total (/50).",
+    "3. **Speed & Response-Time Factor:** Explicitly compare token speed (tok/s) and total time to respond between the two models.",
+    "4. **Side A (<model>) — Strengths & Weaknesses**",
+    "5. **Side B (<model>) — Strengths & Weaknesses**",
+    "6. **Final Ruling:** Concise 2–3 sentence verdict naming the winning model.",
     focus ? `\nAdditional judging focus from the user: ${focus}` : "",
   ]
     .filter(Boolean)

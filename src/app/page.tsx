@@ -66,6 +66,9 @@ import {
   type AttachmentPreviewItem,
 } from "@/components/AttachmentPreview";
 import { CopyBox } from "@/components/CopyBox";
+import { BridgeShell, type BridgeMessage } from "@/components/BridgeShell";
+import { ErrorCard } from "@/components/ErrorCard";
+import { Icon } from "@/components/Icon";
 import { HelpButton, HelpPanel } from "@/components/HelpPanel";
 import { AttachHelpModal } from "@/components/AttachHelpModal";
 import {
@@ -100,6 +103,9 @@ type UiMessage =
       thinking?: string;
       thinkingActive?: boolean;
       sourceLabel?: string;
+      error?: string;
+      errorCode?: number;
+      prompt?: string;
       timing?: TimingStamp;
     }
   | {
@@ -166,6 +172,7 @@ type PaneState = {
   latencyMs?: number;
   ttftMs?: number | null;
   error?: string;
+  errorCode?: number;
   loading: boolean;
   tokens?: SideTokenStats;
   timing?: TimingStamp;
@@ -339,6 +346,9 @@ export default function Home() {
   const [clientName, setClientName] = useState(DEFAULT_CLIENT_NAME);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(DEFAULT_CLIENT_NAME);
+  const [chatName, setChatName] = useState("");
+  const [editingChatName, setEditingChatName] = useState(false);
+  const [chatNameDraft, setChatNameDraft] = useState("");
   const [sessionId] = useState(() => newSessionId());
   const [sessionMetrics, setSessionMetrics] = useState<QueryMetric[]>([]);
   const [liveGen, setLiveGen] = useState<LiveGenStats | null>(null);
@@ -372,14 +382,84 @@ export default function Home() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const [lmStudioDefaultBaseUrl, setLmStudioDefaultBaseUrl] = useState<string>(
+    DEFAULT_LM_STUDIO_BASE_URL
+  );
+  const [layoutMode, setLayoutMode] = useState<"classic" | "bridge">(() => {
+    if (typeof window === "undefined") return "classic";
+    return window.localStorage.getItem("mattchat-layout") === "bridge"
+      ? "bridge"
+      : "classic";
+  });
+  const switchLayout = useCallback((next: "classic" | "bridge") => {
+    setLayoutMode(next);
+    try {
+      window.localStorage.setItem("mattchat-layout", next);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const [topMenuOpen, setTopMenuOpen] = useState(false);
+  const topMenuRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
   const sourceARef = useRef(sourceA);
   const sourceBRef = useRef(sourceB);
   const genStartMsRef = useRef(0);
   /** Throttle live strip updates so we don't re-render every token */
   const liveLastUiMsRef = useRef(0);
-  sourceARef.current = sourceA;
-  sourceBRef.current = sourceB;
+
+  useEffect(() => {
+    sourceARef.current = sourceA;
+    sourceBRef.current = sourceB;
+  }, [sourceA, sourceB]);
+
+  useEffect(() => {
+    if (!topMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (topMenuRef.current && !topMenuRef.current.contains(e.target as Node)) {
+        setTopMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setTopMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [topMenuOpen]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/status", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data || typeof data.lmStudioDefaultBaseUrl !== "string") return;
+        const url = data.lmStudioDefaultBaseUrl.trim();
+        if (!url) return;
+        setLmStudioDefaultBaseUrl(url);
+        setSourceA((prev) =>
+          prev.provider === "lmstudio" &&
+          (!prev.baseUrl || prev.baseUrl === DEFAULT_LM_STUDIO_BASE_URL)
+            ? { ...prev, baseUrl: url }
+            : prev
+        );
+        setSourceB((prev) =>
+          prev.provider === "lmstudio" &&
+          (!prev.baseUrl || prev.baseUrl === DEFAULT_LM_STUDIO_BASE_URL)
+            ? { ...prev, baseUrl: url }
+            : prev
+        );
+      })
+      .catch(() => {
+        /* ignore */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const applyClientName = useCallback((raw: string) => {
     const next = raw.trim().slice(0, 48) || DEFAULT_CLIENT_NAME;
@@ -548,6 +628,11 @@ export default function Home() {
           setClientName(n);
           setNameDraft(n);
         }
+        if (typeof parsed.chatName === "string") {
+          const rawChat = parsed.chatName.trim().slice(0, 64);
+          setChatName(rawChat);
+          setChatNameDraft(rawChat);
+        }
         // Mode is intentionally NOT restored — Single is always the default.
         setMode("single");
         if (Array.isArray(parsed.history)) {
@@ -577,6 +662,7 @@ export default function Home() {
         customPersonalityB,
         fastMode,
         clientName,
+        chatName,
         // Do not persist mode — Single is always default on load
         history,
       })
@@ -592,14 +678,16 @@ export default function Home() {
     customPersonalityB,
     fastMode,
     clientName,
+    chatName,
     history,
   ]);
 
-  // Keep browser tab title in sync with the custom client name
+  // Keep browser tab title in sync with the custom client & chat name
   useEffect(() => {
     if (!hydrated) return;
-    document.title = clientName || DEFAULT_CLIENT_NAME;
-  }, [hydrated, clientName]);
+    const cName = clientName || DEFAULT_CLIENT_NAME;
+    document.title = chatName.trim() ? `${chatName.trim()} · ${cName}` : cName;
+  }, [hydrated, clientName, chatName]);
 
   // Focus the inline rename field when editing
   useEffect(() => {
@@ -1359,6 +1447,30 @@ export default function Home() {
     busyRef.current = false;
     setStatus("Debate stopped — judging completed rounds…");
   }, []);
+
+  const stopCurrentRun = useCallback(() => {
+    if (autopilotRunning) {
+      stopAutopilot();
+      return;
+    }
+    abortRef.current?.abort();
+    setBusy(false);
+    busyRef.current = false;
+    setLiveGen(null);
+    setStatus("Stopped");
+  }, [autopilotRunning, stopAutopilot]);
+
+  useEffect(() => {
+    if (!busy && !autopilotRunning) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        stopCurrentRun();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, autopilotRunning, stopCurrentRun]);
 
   const aggregateDebate = useCallback(
     (includeVerdict = true) => {
@@ -2443,11 +2555,13 @@ export default function Home() {
     }
   };
 
-  const send = async () => {
-    if (!canSend) return;
+  const send = async (overridePrompt?: string) => {
+    const prompt = (overridePrompt !== undefined ? overridePrompt : input).trim();
+    const hasFiles = attachments.some((a) => !a.error);
+    if (busy || attaching || (!prompt && !hasFiles)) return;
+    if (overridePrompt === undefined && !canSend) return;
 
-    const prompt = input.trim();
-    const attsSnapshot = [...attachments];
+    const attsSnapshot = overridePrompt !== undefined ? [] : [...attachments];
 
     if (mode === "autopilot") {
       setInput("");
@@ -2507,6 +2621,7 @@ export default function Home() {
           thinking: "",
           thinkingActive: false,
           sourceLabel: `${sourceLabel(activeA.provider, activeA.model)} · ${composed.personalityName}`,
+          prompt: display,
           timing: { startIso },
         },
       ]);
@@ -2577,8 +2692,9 @@ export default function Home() {
               ? {
                   ...msg,
                   content: result.error
-                    ? `Error: ${result.error}`
+                    ? msg.content
                     : result.text || msg.content,
+                  error: result.error || undefined,
                   thinking: result.thinking || msg.thinking,
                   thinkingActive: false,
                   timing: {
@@ -2671,7 +2787,7 @@ export default function Home() {
             msg.id === assistantId && msg.kind === "assistant"
               ? {
                   ...msg,
-                  content: `Error: ${message}`,
+                  error: message,
                   thinkingActive: false,
                   timing: {
                     startIso,
@@ -2915,7 +3031,13 @@ export default function Home() {
           error: result.error,
           loading: false,
           label: result.meta?.label || abDraft[which].label,
-          model: result.meta?.model || abDraft[which].model,
+          model:
+            result.meta?.model ||
+            abDraft[which].model ||
+            (which === "a"
+              ? sourceA.model || runtimeA.defaultModelId
+              : sourceB.model || runtimeB.defaultModelId) ||
+            "",
           tokens: {
             outTokens: paneOutTok,
             thinkingTokens: paneThinkTok,
@@ -3366,7 +3488,7 @@ export default function Home() {
                 );
               }}
             >
-              🎲 Randomize
+              <Icon name="sparkles" size={14} /> Randomize
             </button>
           </div>
           <select
@@ -3564,7 +3686,7 @@ export default function Home() {
                   className={styles.refereeInput}
                   value={sourceReferee.baseUrl || ""}
                   disabled={busy || refereeRunning}
-                  placeholder={DEFAULT_LM_STUDIO_BASE_URL}
+                  placeholder={lmStudioDefaultBaseUrl}
                   onChange={(e) =>
                     setSourceReferee((prev) => ({
                       ...prev,
@@ -3814,6 +3936,126 @@ export default function Home() {
     );
   };
 
+  const sharedModals = (
+    <>
+      <AttachHelpModal
+        open={attachHelpOpen}
+        onClose={() => setAttachHelpOpen(false)}
+        onOpenFullHelp={() => setHelpOpen(true)}
+      />
+
+      <KeyManager
+        open={apiConfigOpen}
+        onOpenChange={(next) => {
+          setApiConfigOpen(next);
+          if (!next) handleKeysUpdated();
+        }}
+        onKeysUpdated={handleKeysUpdated}
+        panelOnly
+      />
+      <ExportSessionModal
+        open={exportOpen}
+        mode={exportMode}
+        sessionId={sessionId}
+        metricsCount={sessionMetrics.length}
+        messagesCount={messages.length}
+        hasAb={hasAbInSession}
+        onCancel={() => {
+          setExportOpen(false);
+          if (exportMode === "clear") {
+            setStatus("Clear cancelled — chats kept.");
+          }
+        }}
+        onConfirm={applyExportAndMaybeClear}
+      />
+      <HelpPanel
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        clientName={clientName}
+        onClientNameChange={applyClientName}
+      />
+    </>
+  );
+
+  if (layoutMode === "bridge") {
+    return (
+      <>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept=".pdf,.docx,.txt,.md,.csv,.json,.xml,.html,.log,.png,.jpg,.jpeg,.gif,.webp,.mp3,.wav,.m4a,.ogg,.flac,.mp4,.webm,.mov,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/*,image/*,audio/*,video/*"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            if (e.target.files?.length) {
+              void prepareFiles(e.target.files);
+              e.target.value = "";
+            }
+          }}
+        />
+        <BridgeShell
+          clientName={displayName}
+          onClientNameChange={applyClientName}
+          chatName={chatName}
+          onChatNameChange={setChatName}
+          mode={mode}
+          setMode={setMode}
+          sourceA={sourceA}
+          setSourceA={setSourceA}
+          sourceB={sourceB}
+          setSourceB={setSourceB}
+          runtimeA={runtimeA}
+          runtimeB={runtimeB}
+          messages={messages as unknown as BridgeMessage[]}
+          sessionMetrics={sessionMetrics}
+          sessionTokenTotals={sessionTokenTotals}
+          fastMode={fastMode}
+          setFastMode={setFastMode}
+          personalityA={personalityA}
+          setPersonalityA={(v) => setPersonalityA(v as typeof personalityA)}
+          systemPrompt={systemPrompt}
+          setSystemPrompt={setSystemPrompt}
+          input={input}
+          setInput={setInput}
+          attachments={attachments.map(preparedToPreview)}
+          onRemoveAttachment={removeAttachment}
+          onAttachClick={() => fileInputRef.current?.click()}
+          onSend={(p) => void send(p)}
+          onStop={stopCurrentRun}
+          busy={busy}
+          autopilotRunning={autopilotRunning}
+          canSend={canSend}
+          onScan={(w) => void fetchModels(w)}
+          onOpenKeys={() => setApiConfigOpen(true)}
+          onOpenExport={() => openExport("export")}
+          onOpenClear={() => openExport("clear")}
+          onOpenHelp={() => setHelpOpen(true)}
+          onVoteAb={(id, w) => setWinner(id, w)}
+          onJudgeAb={(id) => void runAbReferee(id)}
+          onReportAb={(id) => {
+            const target = messages.find(
+              (msg): msg is Extract<UiMessage, { kind: "ab" }> =>
+                msg.id === id && msg.kind === "ab"
+            );
+            if (!target) return;
+            const stamp = new Date()
+              .toISOString()
+              .replace(/[:.]/g, "-")
+              .slice(0, 19);
+            downloadChatMarkdown(
+              `mattchat-ab-report-${stamp}.md`,
+              buildAbReport(target)
+            );
+            setStatus("Consolidated Two-Stack A/B Report downloaded (.md).");
+          }}
+          onSwitchClassic={() => switchLayout("classic")}
+          lmStudioDefaultBaseUrl={lmStudioDefaultBaseUrl}
+        />
+        {sharedModals}
+      </>
+    );
+  }
+
   return (
     <div className={`${styles.shell} ${styles.lcarsShell}`} data-theme="mattchat">
       <aside
@@ -3860,7 +4102,7 @@ export default function Home() {
               >
                 <h1>{displayName}</h1>
                 <span className={styles.brandEditHint} aria-hidden>
-                  ✎
+                  <Icon name="file" size={14} />
                 </span>
               </button>
             )}
@@ -3990,82 +4232,94 @@ export default function Home() {
       <main className={styles.main}>
         <div className={styles.topbar}>
           <div className={styles.topbarMeta}>
-            <h2>
-              {mode === "single"
-                ? "MattChat"
-                : mode === "ab"
-                  ? "A/B Compare"
-                  : "Debate A↔B"}
-            </h2>
-            <div className={styles.topbarSub}>{topSub}</div>
-            {(liveGen || sessionTokenTotals.total > 0) && (
-              <div
-                className={`${styles.liveTokens} ${
-                  liveGen?.active ? styles.liveTokensActive : ""
-                }`}
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-                aria-label={
-                  liveGen
-                    ? `Generation status: ${liveGen.active ? "Streaming" : "Complete"}. Speed: ${formatTokPerSec(liveGen.tokensPerSec)}. Output tokens: ${formatTokenCount(liveGen.outTokens)}.`
-                    : "Session telemetry"
-                }
-                title={
-                  liveGen?.exact
-                    ? "Token counts from provider usage"
-                    : "Live estimates (~4 chars/token) until the provider reports usage; session totals use logged usage when available"
-                }
+            {editingChatName ? (
+              <form
+                className={styles.brandNameForm}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setChatName(chatNameDraft.trim().slice(0, 64));
+                  setEditingChatName(false);
+                }}
               >
-                {liveGen ? (
-                  <>
-                    <span className={styles.livePulse} aria-hidden />
-                    <strong>{liveGen.active ? "Live" : "Last"}</strong>
-                    <span>
-                      out {formatTokenCount(liveGen.outTokens)}
-                      {liveGen.thinkingTokens > 0
-                        ? ` · think ${formatTokenCount(liveGen.thinkingTokens)}`
-                        : ""}
-                    </span>
-                    <span className={styles.liveTps}>
-                      {formatTokPerSec(liveGen.tokensPerSec)}
-                    </span>
-                    <span>
-                      {liveGen.elapsedMs >= 1000
-                        ? `${(liveGen.elapsedMs / 1000).toFixed(1)}s`
-                        : `${liveGen.elapsedMs}ms`}
-                    </span>
-                    {liveGen.continueRound ? (
-                      <span>cont {liveGen.continueRound}/3</span>
-                    ) : null}
-                    {liveGen.totalTokens != null ? (
-                      <span>
-                        total {formatTokenCount(liveGen.totalTokens)}
-                        {liveGen.promptTokens != null
-                          ? ` (prompt ${formatTokenCount(liveGen.promptTokens)})`
-                          : ""}
-                      </span>
-                    ) : null}
-                    {!liveGen.exact && liveGen.active ? (
-                      <span className={styles.liveEst}>est.</span>
-                    ) : null}
-                  </>
-                ) : null}
-                {sessionTokenTotals.total > 0 || sessionTokenTotals.withUsage > 0 ? (
-                  <span className={styles.sessionTokens}>
-                    Session{" "}
-                    {formatTokenCount(sessionTokenTotals.total)} total
-                    {sessionTokenTotals.completion > 0
-                      ? ` · ${formatTokenCount(sessionTokenTotals.completion)} out`
-                      : ""}
-                    {" · "}
-                    {sessionTokenTotals.queries} quer
-                    {sessionTokenTotals.queries === 1 ? "y" : "ies"}
-                  </span>
-                ) : null}
-              </div>
+                <input
+                  autoFocus
+                  className={styles.brandNameInput}
+                  value={chatNameDraft}
+                  placeholder="Chat name (optional)"
+                  maxLength={64}
+                  aria-label="Chat name"
+                  onChange={(e) => setChatNameDraft(e.target.value)}
+                  onBlur={() => {
+                    setChatName(chatNameDraft.trim().slice(0, 64));
+                    setEditingChatName(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setChatNameDraft(chatName);
+                      setEditingChatName(false);
+                    }
+                  }}
+                />
+              </form>
+            ) : (
+              <button
+                type="button"
+                className={styles.brandNameBtn}
+                onClick={() => {
+                  setChatNameDraft(chatName);
+                  setEditingChatName(true);
+                }}
+                title="Click to rename this chat"
+              >
+                <h2>
+                  {chatName.trim() ||
+                    (mode === "single"
+                      ? displayName
+                      : mode === "ab"
+                        ? "A/B Compare"
+                        : "Debate A↔B")}
+                </h2>
+              </button>
             )}
+            <div className={styles.topbarSub}>{topSub}</div>
           </div>
+
+          <div
+            className={`${styles.sessionTokens} ${
+              liveGen?.active ? styles.liveTokensActive : ""
+            }`}
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            title={
+              liveGen?.exact
+                ? "Token counts from provider usage"
+                : "Session telemetry"
+            }
+          >
+            {liveGen ? (
+              <span className={styles.liveSummaryLine}>
+                <span className={styles.livePulse} aria-hidden />
+                <strong>{liveGen.active ? "Live" : "Last"}</strong>
+                <span>{formatTokenCount(liveGen.outTokens)} out</span>
+                <span className={styles.liveTps}>
+                  {formatTokPerSec(liveGen.tokensPerSec)}
+                </span>
+                <span>
+                  {liveGen.elapsedMs >= 1000
+                    ? `${(liveGen.elapsedMs / 1000).toFixed(2)}s`
+                    : `${liveGen.elapsedMs}ms`}
+                </span>
+              </span>
+            ) : null}
+            <span>
+              Session {formatTokenCount(sessionTokenTotals.total)} tok ·{" "}
+              {sessionTokenTotals.queries}
+            </span>
+          </div>
+
+          <div className={styles.topbarSpacer} />
+
           <div
             className={styles.mainModeBar}
             role="toolbar"
@@ -4117,28 +4371,6 @@ export default function Home() {
             </button>
           </div>
           <div className={styles.topActions}>
-            <ApiKeysButton
-              configuredCount={configuredKeysCount}
-              onClick={() => setApiConfigOpen(true)}
-            />
-            <button
-              type="button"
-              className={styles.ghostBtn}
-              disabled={busy || runtimeA.conn === "loading" || runtimeB.conn === "loading"}
-              title="List models from active source(s). Safe to retry after errors."
-              onClick={() => {
-                void fetchModels("a");
-                if (mode === "ab" || mode === "autopilot") void fetchModels("b");
-              }}
-            >
-              {runtimeA.conn === "loading" ||
-              ((mode === "ab" || mode === "autopilot") && runtimeB.conn === "loading")
-                ? "Scanning…"
-                : runtimeA.conn === "error" ||
-                    ((mode === "ab" || mode === "autopilot") && runtimeB.conn === "error")
-                  ? "Retry scan"
-                  : "Scan models"}
-            </button>
             <button
               type="button"
               className={styles.ghostBtn}
@@ -4146,21 +4378,91 @@ export default function Home() {
               title="Export metrics CSV and/or full chat transcript"
               onClick={() => openExport("export")}
             >
-              Export
-              {sessionMetrics.length > 0 ? ` (${sessionMetrics.length})` : ""}
+              <Icon name="download" size={14} />
+              <span>
+                Export
+                {sessionMetrics.length > 0 ? ` (${sessionMetrics.length})` : ""}
+              </span>
             </button>
-            <button
-              type="button"
-              className={styles.ghostBtn}
-              onClick={() => openExport("clear")}
-              disabled={
-                busy && messages.length === 0 && !sessionMetrics.length
-              }
-              title="Optionally export CSV + chat (with A/B notes), then clear"
-            >
-              Clear all chats
-            </button>
+            <ApiKeysButton
+              configuredCount={configuredKeysCount}
+              onClick={() => setApiConfigOpen(true)}
+            />
             <HelpButton onClick={() => setHelpOpen(true)} />
+            <div className={styles.moreMenuWrap} ref={topMenuRef}>
+              <button
+                type="button"
+                className={styles.iconBtn}
+                aria-label="More actions"
+                aria-expanded={topMenuOpen}
+                aria-haspopup="menu"
+                title="More actions (Retry scan, Clear all chats)"
+                onClick={() => setTopMenuOpen((v) => !v)}
+              >
+                <Icon name="more" size={16} />
+              </button>
+              {topMenuOpen && (
+                <div className={styles.moreMenu} role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.moreMenuItem}
+                    disabled={
+                      busy ||
+                      runtimeA.conn === "loading" ||
+                      runtimeB.conn === "loading"
+                    }
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      void fetchModels("a");
+                      if (mode === "ab" || mode === "autopilot") {
+                        void fetchModels("b");
+                      }
+                    }}
+                  >
+                    <Icon name="scan" size={14} />
+                    <span>
+                      {runtimeA.conn === "loading" ||
+                      ((mode === "ab" || mode === "autopilot") &&
+                        runtimeB.conn === "loading")
+                        ? "Scanning…"
+                        : runtimeA.conn === "error" ||
+                            ((mode === "ab" || mode === "autopilot") &&
+                              runtimeB.conn === "error")
+                          ? "Retry scan"
+                          : "Scan models"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`${styles.moreMenuItem} ${styles.moreMenuDanger}`}
+                    disabled={
+                      busy && messages.length === 0 && !sessionMetrics.length
+                    }
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      openExport("clear");
+                    }}
+                  >
+                    <Icon name="trash" size={14} />
+                    <span>Clear all chats</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.moreMenuItem}
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      switchLayout("bridge");
+                    }}
+                  >
+                    <Icon name="split" size={14} />
+                    <span>Bridge layout</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -4189,14 +4491,14 @@ export default function Home() {
             <div className={styles.abSessionBar}>
               <span className={styles.badgeA}>A</span>
               <span className={styles.metric}>
-                {shortModel(sourceA.model)} · Session:{" "}
+                {shortModel(sourceA.model || runtimeA.defaultModelId)} · Session:{" "}
                 {sessionSideTotals.a.total.toLocaleString()} total ·{" "}
                 {sessionSideTotals.a.out.toLocaleString()} out (
                 {sessionSideTotals.a.queries})
               </span>
               <span className={styles.badgeB}>B</span>
               <span className={styles.metric}>
-                {shortModel(sourceB.model)} · Session:{" "}
+                {shortModel(sourceB.model || runtimeB.defaultModelId)} · Session:{" "}
                 {sessionSideTotals.b.total.toLocaleString()} total ·{" "}
                 {sessionSideTotals.b.out.toLocaleString()} out (
                 {sessionSideTotals.b.queries})
@@ -4351,7 +4653,14 @@ export default function Home() {
                 onClick={() => void runReferee()}
                 title="Aggregate the debate into a single transcript and have the AI Referee judge it"
               >
-                {refereeRunning ? "Judging…" : "⚖️ Judge Debate"}
+                {refereeRunning ? (
+                  "Judging…"
+                ) : (
+                  <>
+                    <Icon name="scale" size={14} />
+                    <span>Judge Debate</span>
+                  </>
+                )}
               </button>
             </div>
             {renderRefereeConfigRow("Session")}
@@ -4368,7 +4677,21 @@ export default function Home() {
                 height={96}
                 className={styles.mascotHeroImg}
               />
-              <div className={styles.lcarsStandbyBadge}>MATTCHAT ONLINE</div>
+              <div
+                className={`${styles.lcarsStandbyBadge} ${
+                  runtimeA.conn === "ok" || (mode === "ab" && runtimeB.conn === "ok")
+                    ? styles.lcarsStandbyReady
+                    : runtimeA.conn === "loading" || (mode === "ab" && runtimeB.conn === "loading")
+                      ? styles.lcarsStandbyScanning
+                      : styles.lcarsStandbyOffline
+                }`}
+              >
+                {runtimeA.conn === "ok" || (mode === "ab" && runtimeB.conn === "ok")
+                  ? `${displayName.toUpperCase()} READY`
+                  : runtimeA.conn === "loading" || (mode === "ab" && runtimeB.conn === "loading")
+                    ? "SCANNING MODELS…"
+                    : `${displayName.toUpperCase()} OFFLINE`}
+              </div>
               <h3>
                 {mode === "single"
                   ? "Select a model above and enter a prompt"
@@ -4377,12 +4700,41 @@ export default function Home() {
                     : "Window A vs Window B — Debate Stage"}
               </h3>
               <p>
-                {mode === "single"
-                  ? "Attach PDF, DOCX, text, images, audio, or video directly in the composer."
-                  : mode === "ab"
-                    ? "Pick any two providers or models above and send once to benchmark both."
-                    : "Enter a debate topic below or pick a starter — Session A and Session B will debate back and forth until stopped or iteration limit."}
+                {runtimeA.conn !== "ok" && isLmStudio(sourceA.provider)
+                  ? runtimeA.message ||
+                    "Could not reach LM Studio. Set your host URL below and click Scan."
+                  : mode === "single"
+                    ? "Attach PDF, DOCX, text, images, audio, or video directly in the composer."
+                    : mode === "ab"
+                      ? "Pick any two providers or models above and send once to benchmark both."
+                      : "Enter a debate topic below or pick a starter — Session A and Session B will debate back and forth until stopped or iteration limit."}
               </p>
+              {runtimeA.conn !== "ok" && isLmStudio(sourceA.provider) && (
+                <div className={styles.emptyHostRow}>
+                  <label className={styles.srOnly} htmlFor="empty-lm-host">
+                    LM Studio host
+                  </label>
+                  <input
+                    id="empty-lm-host"
+                    type="url"
+                    className={styles.emptyHostInput}
+                    value={sourceA.baseUrl}
+                    placeholder={lmStudioDefaultBaseUrl}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSourceA((prev) => ({ ...prev, baseUrl: val }));
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.emptyHostScanBtn}
+                    onClick={() => void fetchModels("a")}
+                    disabled={runtimeA.conn === "loading"}
+                  >
+                    {runtimeA.conn === "loading" ? "Scanning…" : "Scan"}
+                  </button>
+                </div>
+              )}
               {mode === "autopilot" && (
                 <div className={styles.autopilotStarters}>
                   <div className={styles.starterChips}>
@@ -4432,6 +4784,15 @@ export default function Home() {
                           ))}
                         </div>
                       ) : null}
+                      {mode === "autopilot" && (
+                        <div className={styles.metrics} style={{ marginBottom: 6 }}>
+                          <span className={styles.refereeBadge}>DEBATE TOPIC</span>
+                          <span className={styles.metric}>
+                            Session A ({shortModel(sourceA.model)}) vs Session B (
+                            {shortModel(sourceB.model)})
+                          </span>
+                        </div>
+                      )}
                       {m.content}
                       <TimingStrip
                         timing={{ startIso: m.startIso }}
@@ -4463,20 +4824,34 @@ export default function Home() {
                         active={Boolean(m.thinkingActive)}
                         defaultOpen={Boolean(m.thinkingActive)}
                       />
-                      {/* Single mode: one full-width output/copy box */}
-                      <CopyBox
-                        text={m.content || ""}
-                        label="Output"
-                        large
-                        streaming={Boolean(streaming)}
-                        placeholder={
-                          m.thinkingActive
-                            ? "Model is thinking…"
-                            : streaming
-                              ? "Streaming…"
-                              : "No output yet"
-                        }
-                      />
+                      {/* Single mode: one full-width output/copy box or error card */}
+                      {m.error ? (
+                        <ErrorCard
+                          model={shortModel(sourceA.model || runtimeA.defaultModelId)}
+                          host={sourceA.baseUrl}
+                          error={m.error}
+                          code={m.errorCode}
+                          durationMs={m.timing?.durationMs}
+                          onRetry={m.prompt ? () => void send(m.prompt) : undefined}
+                          onRescan={() => void fetchModels("a")}
+                          disabled={busy}
+                        />
+                      ) : (
+                        <CopyBox
+                          text={m.content || ""}
+                          label="Output"
+                          large
+                          markdown
+                          streaming={Boolean(streaming)}
+                          placeholder={
+                            m.thinkingActive
+                              ? "Model is thinking…"
+                              : streaming
+                                ? "Streaming…"
+                                : "No output yet"
+                          }
+                        />
+                      )}
                       <TimingStrip timing={m.timing} />
                     </div>
                   );
@@ -4536,32 +4911,83 @@ export default function Home() {
                         </div>
                       </div>
                       {m.error ? (
-                        <div className={styles.abBodyError}>{m.error}</div>
-                      ) : (
-                        <ThinkingBlock
-                          thinking={m.thinking || ""}
-                          active={Boolean(m.thinkingActive)}
-                          defaultOpen={Boolean(m.thinkingActive)}
+                        <ErrorCard
+                          model={shortModel(m.model)}
+                          error={m.error}
+                          durationMs={m.timing?.durationMs}
+                          disabled={busy}
                         />
+                      ) : (
+                        <>
+                          <ThinkingBlock
+                            thinking={m.thinking || ""}
+                            active={Boolean(m.thinkingActive)}
+                            defaultOpen={Boolean(m.thinkingActive)}
+                          />
+                          <CopyBox
+                            text={m.content || ""}
+                            label={`Turn ${m.turn} · Session ${m.speaker.toUpperCase()}`}
+                            markdown
+                            streaming={Boolean(m.loading)}
+                            placeholder={
+                              m.thinkingActive
+                                ? "Thinking…"
+                                : m.loading
+                                  ? "Streaming…"
+                                  : "No output yet"
+                            }
+                          />
+                        </>
                       )}
-                      <CopyBox
-                        text={m.error ? m.error : m.content || ""}
-                        label={`Turn ${m.turn} · Session ${m.speaker.toUpperCase()}`}
-                        streaming={!m.error && Boolean(m.loading)}
-                        placeholder={
-                          m.thinkingActive
-                            ? "Thinking…"
-                            : m.loading
-                              ? "Streaming…"
-                              : "No output yet"
-                        }
-                      />
                       <TimingStrip timing={m.timing} />
                     </div>
                   );
                 }
 
                 if (m.kind === "referee") {
+                  const completedTurns = messages.filter(
+                    (t): t is Extract<UiMessage, { kind: "autopilot" }> =>
+                      t.kind === "autopilot" && !t.error && Boolean(t.content.trim())
+                  );
+                  const turnsA = completedTurns.filter((t) => t.speaker === "a");
+                  const turnsB = completedTurns.filter((t) => t.speaker === "b");
+                  const durA = turnsA.reduce(
+                    (acc, t) => acc + (t.timing?.durationMs ?? 0),
+                    0
+                  );
+                  const durB = turnsB.reduce(
+                    (acc, t) => acc + (t.timing?.durationMs ?? 0),
+                    0
+                  );
+                  const tokA = turnsA.reduce(
+                    (acc, t) =>
+                      acc +
+                      (t.tokens?.outTokens ?? 0) +
+                      (t.tokens?.thinkingTokens ?? 0),
+                    0
+                  );
+                  const tokB = turnsB.reduce(
+                    (acc, t) =>
+                      acc +
+                      (t.tokens?.outTokens ?? 0) +
+                      (t.tokens?.thinkingTokens ?? 0),
+                    0
+                  );
+                  const tpsA = durA > 0 && tokA > 0 ? tokA / (durA / 1000) : null;
+                  const tpsB = durB > 0 && tokB > 0 ? tokB / (durB / 1000) : null;
+                  const debateSpeed = computeSpeedBasis(
+                    {
+                      label: shortModel(sourceA.model),
+                      durationMs: durA > 0 ? durA : null,
+                      tokensPerSec: tpsA,
+                    },
+                    {
+                      label: shortModel(sourceB.model),
+                      durationMs: durB > 0 ? durB : null,
+                      tokensPerSec: tpsB,
+                    }
+                  );
+
                   return (
                     <div key={m.id} className={styles.refereeVerdict}>
                       <div className={styles.autopilotTurnHeader}>
@@ -4584,7 +5010,11 @@ export default function Home() {
                             >
                               {m.winner === "tie"
                                 ? "Winner: Tie"
-                                : `Winner: Session ${m.winner.toUpperCase()}`}
+                                : `Winner: Session ${m.winner.toUpperCase()} (${shortModel(
+                                    m.winner === "a"
+                                      ? sourceA.model
+                                      : sourceB.model
+                                  )})`}
                             </span>
                           )}
                         </div>
@@ -4601,32 +5031,50 @@ export default function Home() {
                           )}
                         </div>
                       </div>
+                      {completedTurns.length > 0 && (
+                        <div className={styles.abSpeedBasis}>
+                          <span className={styles.abSpeedBasisTitle}>
+                            SPEED & AGGREGATE RESPONSE-TIME EQUATION
+                          </span>
+                          <div className={styles.abSpeedBasisItems}>
+                            <span>{debateSpeed.equationSummary}</span>
+                          </div>
+                        </div>
+                      )}
                       {m.criteria && (
                         <div className={styles.refereeCriteriaNote}>
                           Focus: {m.criteria}
                         </div>
                       )}
                       {m.error ? (
-                        <div className={styles.abBodyError}>{m.error}</div>
-                      ) : (
-                        <ThinkingBlock
-                          thinking={m.thinking || ""}
-                          active={Boolean(m.thinkingActive)}
-                          defaultOpen={Boolean(m.thinkingActive)}
+                        <ErrorCard
+                          model={shortModel(m.model)}
+                          error={m.error}
+                          durationMs={m.timing?.durationMs}
+                          disabled={busy}
                         />
+                      ) : (
+                        <>
+                          <ThinkingBlock
+                            thinking={m.thinking || ""}
+                            active={Boolean(m.thinkingActive)}
+                            defaultOpen={Boolean(m.thinkingActive)}
+                          />
+                          <CopyBox
+                            text={m.content || ""}
+                            label="AI Referee Verdict"
+                            markdown
+                            streaming={Boolean(m.loading)}
+                            placeholder={
+                              m.thinkingActive
+                                ? "Referee thinking…"
+                                : m.loading
+                                  ? "Judging aggregated debate…"
+                                  : "No verdict yet"
+                            }
+                          />
+                        </>
                       )}
-                      <CopyBox
-                        text={m.error ? m.error : m.content || ""}
-                        label="AI Referee Verdict"
-                        streaming={!m.error && Boolean(m.loading)}
-                        placeholder={
-                          m.thinkingActive
-                            ? "Referee thinking…"
-                            : m.loading
-                              ? "Judging aggregated debate…"
-                              : "No verdict yet"
-                        }
-                      />
                       {m.aggregatedMarkdown && (
                         <details className={styles.refereeSourceDetails}>
                           <summary className={styles.refereeSourceSummary}>
@@ -4693,7 +5141,13 @@ export default function Home() {
                             <div className={styles.abHeader}>
                               <div>
                                 <strong>
-                                  Side {side.toUpperCase()} · {shortModel(pane.model)}
+                                  Side {side.toUpperCase()} ·{" "}
+                                  {shortModel(
+                                    pane.model ||
+                                      (side === "a"
+                                        ? sourceA.model || runtimeA.defaultModelId
+                                        : sourceB.model || runtimeB.defaultModelId)
+                                  )}
                                 </strong>
                                 <div className={styles.metrics}>
                                   <span className={styles.metric}>{pane.label}</span>
@@ -4760,28 +5214,42 @@ export default function Home() {
                             </div>
 
                             <div className={styles.abOutput}>
-                              <CopyBox
-                                text={
-                                  pane.error
-                                    ? pane.error
-                                    : pane.text || ""
-                                }
-                                label={
-                                  pane.error
-                                    ? `Side ${side.toUpperCase()} (${shortModel(pane.model)}) · error`
-                                    : `Side ${side.toUpperCase()} (${shortModel(pane.model)}) · output`
-                                }
-                                streaming={
-                                  !pane.error && Boolean(pane.loading)
-                                }
-                                placeholder={
-                                  pane.thinkingActive
-                                    ? "Thinking…"
-                                    : pane.loading
-                                      ? "Streaming…"
-                                      : "No output yet"
-                                }
-                              />
+                              {pane.error ? (
+                                <ErrorCard
+                                  model={shortModel(
+                                    pane.model ||
+                                      (side === "a"
+                                        ? sourceA.model || runtimeA.defaultModelId
+                                        : sourceB.model || runtimeB.defaultModelId)
+                                  )}
+                                  host={side === "a" ? sourceA.baseUrl : sourceB.baseUrl}
+                                  error={pane.error}
+                                  code={pane.errorCode}
+                                  durationMs={pane.latencyMs}
+                                  onRetry={m.prompt ? () => void send(m.prompt) : undefined}
+                                  onRescan={() => void fetchModels(side)}
+                                  disabled={busy}
+                                />
+                              ) : (
+                                <CopyBox
+                                  text={pane.text || ""}
+                                  label={`Side ${side.toUpperCase()} (${shortModel(
+                                    pane.model ||
+                                      (side === "a"
+                                        ? sourceA.model || runtimeA.defaultModelId
+                                        : sourceB.model || runtimeB.defaultModelId)
+                                  )}) · output`}
+                                  markdown
+                                  streaming={Boolean(pane.loading)}
+                                  placeholder={
+                                    pane.thinkingActive
+                                      ? "Thinking…"
+                                      : pane.loading
+                                        ? "Streaming…"
+                                        : "No output yet"
+                                  }
+                                />
+                              )}
                             </div>
 
                             <div className={styles.abFooter}>
@@ -4798,7 +5266,7 @@ export default function Home() {
                                 disabled={pane.loading || !!pane.error}
                                 onClick={() => setWinner(m.id, side)}
                               >
-                                Winner {side.toUpperCase()}
+                                Winner {side.toUpperCase()} ({shortModel(pane.model)})
                               </button>
                               {side === "b" && (
                                 <button
@@ -4821,12 +5289,21 @@ export default function Home() {
                     <div className={styles.abAssessmentBar}>
                       <div className={styles.abSpeedBasis}>
                         <span className={styles.abSpeedBasisTitle}>
-                          SPEED & TELEMETRY BASIS
+                          SPEED & TELEMETRY EQUATION
                         </span>
                         <div className={styles.abSpeedBasisItems}>
+                          <span>
+                            <strong>{speedBasis.equationSummary}</strong>
+                          </span>
                           {speedBasis.durationSummary && (
                             <span>
-                              <strong>Duration:</strong> {speedBasis.durationSummary}
+                              <strong>Total Time:</strong> {speedBasis.durationSummary}
+                            </span>
+                          )}
+                          {speedBasis.throughputSummary && (
+                            <span>
+                              <strong>Token Speed:</strong>{" "}
+                              {speedBasis.throughputSummary}
                             </span>
                           )}
                           {speedBasis.answerTtftSummary && (
@@ -4835,16 +5312,6 @@ export default function Home() {
                               {speedBasis.answerTtftSummary}
                             </span>
                           )}
-                          {speedBasis.throughputSummary && (
-                            <span>
-                              <strong>Throughput:</strong>{" "}
-                              {speedBasis.throughputSummary}
-                            </span>
-                          )}
-                          {!speedBasis.durationSummary &&
-                            !speedBasis.answerTtftSummary && (
-                              <span>{speedBasis.overallSummary}</span>
-                            )}
                         </div>
                       </div>
                       <div className={styles.abReportActions}>
@@ -4862,7 +5329,12 @@ export default function Home() {
                         >
                           {refereeRunning && m.abVerdict?.loading
                             ? "Judging…"
-                            : "⚖️ Judge A/B"}
+                            : (
+                                <>
+                                  <Icon name="scale" size={14} />
+                                  <span>Judge A/B</span>
+                                </>
+                              )}
                         </button>
                         <button
                           type="button"
@@ -4883,7 +5355,8 @@ export default function Home() {
                           }}
                           title="Download consolidated Two-Stack A/B Report (.md)"
                         >
-                          📄 Report .md
+                          <Icon name="file" size={14} />
+                          <span>Report .md</span>
                         </button>
                       </div>
                     </div>
@@ -4912,7 +5385,11 @@ export default function Home() {
                               >
                                 {m.abVerdict.winner === "tie"
                                   ? "Quality: Tie"
-                                  : `Quality Winner: Side ${m.abVerdict.winner.toUpperCase()}`}
+                                  : `Winner: Side ${m.abVerdict.winner.toUpperCase()} (${shortModel(
+                                      m.abVerdict.winner === "a"
+                                        ? m.a.model
+                                        : m.b.model
+                                    )})`}
                               </span>
                             )}
                           </div>
@@ -4935,34 +5412,34 @@ export default function Home() {
                           </div>
                         )}
                         {m.abVerdict.error ? (
-                          <div className={styles.abBodyError}>
-                            {m.abVerdict.error}
-                          </div>
-                        ) : (
-                          <ThinkingBlock
-                            thinking={m.abVerdict.thinking || ""}
-                            active={Boolean(m.abVerdict.thinkingActive)}
-                            defaultOpen={Boolean(m.abVerdict.thinkingActive)}
+                          <ErrorCard
+                            model={shortModel(m.abVerdict.model)}
+                            error={m.abVerdict.error}
+                            durationMs={m.abVerdict.timing?.durationMs}
+                            disabled={busy}
                           />
+                        ) : (
+                          <>
+                            <ThinkingBlock
+                              thinking={m.abVerdict.thinking || ""}
+                              active={Boolean(m.abVerdict.thinkingActive)}
+                              defaultOpen={Boolean(m.abVerdict.thinkingActive)}
+                            />
+                            <CopyBox
+                              text={m.abVerdict.content || ""}
+                              label="AI Referee Assessment"
+                              markdown
+                              streaming={Boolean(m.abVerdict.loading)}
+                              placeholder={
+                                m.abVerdict.thinkingActive
+                                  ? "Referee thinking…"
+                                  : m.abVerdict.loading
+                                    ? "Judging A/B comparison…"
+                                    : "No assessment yet"
+                              }
+                            />
+                          </>
                         )}
-                        <CopyBox
-                          text={
-                            m.abVerdict.error
-                              ? m.abVerdict.error
-                              : m.abVerdict.content || ""
-                          }
-                          label="AI Referee Assessment"
-                          streaming={
-                            !m.abVerdict.error && Boolean(m.abVerdict.loading)
-                          }
-                          placeholder={
-                            m.abVerdict.thinkingActive
-                              ? "Referee thinking…"
-                              : m.abVerdict.loading
-                                ? "Judging A/B comparison…"
-                                : "No assessment yet"
-                          }
-                        />
                         <TimingStrip timing={m.abVerdict.timing} />
                       </div>
                     )}
@@ -5001,6 +5478,11 @@ export default function Home() {
                     : "Ask about text, or attach PDF / DOCX / images…"
                 }
                 onKeyDown={(e) => {
+                  if (e.key === "Escape" && (busy || autopilotRunning)) {
+                    e.preventDefault();
+                    stopCurrentRun();
+                    return;
+                  }
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     void send();
@@ -5020,7 +5502,8 @@ export default function Home() {
                   }
                 }}
                 onDragOver={(e) => e.preventDefault()}
-                disabled={busy || attaching}
+                disabled={attaching}
+                readOnly={busy || autopilotRunning}
               />
               <div className={styles.composerTools}>
                 <input
@@ -5048,21 +5531,25 @@ export default function Home() {
                   type="button"
                   className={styles.attachHelpBtn}
                   onClick={() => setAttachHelpOpen(true)}
-                  title="Attachment guide & Vision Model info (?)"
+                  title="Attachment guide & Vision Model info"
                   aria-label="Attachment guide and Vision Model info"
                 >
-                  ?
+                  <Icon name="help" size={14} />
                 </button>
                 <span className={styles.attachHint}>
                   PDF · DOCX · text · image · audio · video
                 </span>
               </div>
             </div>
-            {autopilotRunning ? (
+            <span className={styles.srOnly} aria-live="polite">
+              {busy || autopilotRunning ? "Running…" : ""}
+            </span>
+            {busy || autopilotRunning ? (
               <button
                 type="button"
                 className={`${styles.sendBtn} ${styles.sendBtnStop}`}
-                onClick={stopAutopilot}
+                onClick={stopCurrentRun}
+                title="Stop generation (Esc)"
               >
                 Stop
               </button>
@@ -5073,55 +5560,18 @@ export default function Home() {
                 onClick={() => void send()}
                 disabled={!canSend}
               >
-                {busy
-                  ? "Running…"
-                  : mode === "ab"
-                    ? "Compare"
-                    : mode === "autopilot"
-                      ? "Start Debate"
-                      : "Send"}
+                {mode === "ab"
+                  ? "Compare"
+                  : mode === "autopilot"
+                    ? "Start Debate"
+                    : "Send"}
               </button>
             )}
           </div>
         </div>
       </main>
 
-      <AttachHelpModal
-        open={attachHelpOpen}
-        onClose={() => setAttachHelpOpen(false)}
-        onOpenFullHelp={() => setHelpOpen(true)}
-      />
-
-      <KeyManager
-        open={apiConfigOpen}
-        onOpenChange={(next) => {
-          setApiConfigOpen(next);
-          if (!next) handleKeysUpdated();
-        }}
-        onKeysUpdated={handleKeysUpdated}
-        panelOnly
-      />
-      <ExportSessionModal
-        open={exportOpen}
-        mode={exportMode}
-        sessionId={sessionId}
-        metricsCount={sessionMetrics.length}
-        messagesCount={messages.length}
-        hasAb={hasAbInSession}
-        onCancel={() => {
-          setExportOpen(false);
-          if (exportMode === "clear") {
-            setStatus("Clear cancelled — chats kept.");
-          }
-        }}
-        onConfirm={applyExportAndMaybeClear}
-      />
-      <HelpPanel
-        open={helpOpen}
-        onClose={() => setHelpOpen(false)}
-        clientName={clientName}
-        onClientNameChange={applyClientName}
-      />
+      {sharedModals}
     </div>
   );
 }

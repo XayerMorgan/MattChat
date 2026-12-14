@@ -7,7 +7,7 @@ Install MattChat on **your** computer and connect to a **shared LM Studio** host
 ```text
 ┌─────────────────────┐     ┌─────────────────────┐
 │  Client A (you)     │     │  Client B (buddy)   │
-│  MattChat :3010     │     │  MattChat :3010     │
+│  MattChat :3000     │     │  MattChat :3000     │
 │  localhost only     │     │  localhost only     │
 └─────────┬───────────┘     └─────────┬───────────┘
           │  HTTP OpenAI API          │
@@ -123,13 +123,13 @@ scripts\start-windows.cmd
 ### What you should see
 
 ```text
-==> Starting MattChat on http://localhost:3010
+==> Starting MattChat on http://localhost:3000
 ```
 
 Open a browser to:
 
 ```text
-http://localhost:3010
+http://localhost:3000
 ```
 
 Stop the server with **Ctrl+C** in the terminal.
@@ -260,7 +260,7 @@ npm start
 | Problem | What to try |
 |---------|-------------|
 | `node: command not found` | Install Node 20 LTS; open a **new** terminal |
-| Port 3010 already in use | Quit the other MattChat, or `PORT=3020 ./scripts/start-mac.sh` |
+| Port 3000 already in use | Quit the other MattChat, or `PORT=3020 ./scripts/start-mac.sh` |
 | Scan fails / Offline | Can you `curl` the Mac Studio `/v1/models`? On VPN/LAN? Server started in LM Studio? |
 | Wrong model selected | Load the right model **on the Mac Studio**; Scan again; pick **● loaded** |
 | “Gemma” but you wanted Qwen | Whatever is **loaded in LM Studio on the Studio** is what the API reports — check the host, not only MattChat |
@@ -285,4 +285,4 @@ npm start
 
 ## For teammates (one paragraph)
 
-> Clone the MattChat repo, install Node 18+, run the start script for your OS, open http://localhost:3010, set LM Studio Base URL to `http://lmstudio.example.com:1234/v1`, click Scan, pick the loaded model, chat. You need LAN or VPN access to that host; you do not need LM Studio on your laptop.
+> Clone the MattChat repo, install Node 18+, run the start script for your OS, open http://localhost:3000, set LM Studio Base URL to `http://lmstudio.example.com:1234/v1`, click Scan, pick the loaded model, chat. You need LAN or VPN access to that host; you do not need LM Studio on your laptop.

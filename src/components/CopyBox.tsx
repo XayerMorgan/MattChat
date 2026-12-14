@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { OutputPopout } from "@/components/OutputPopout";
+import { Icon } from "@/components/Icon";
+import { markdownToHtml, sanitizeHtml } from "@/lib/simpleMarkdown";
 import styles from "./CopyBox.module.css";
 
 type Props = {
@@ -12,6 +14,8 @@ type Props = {
   hideIfEmpty?: boolean;
   /** Larger single-column output */
   large?: boolean;
+  /** Render text as sanitized Markdown HTML (Copy still copies raw text) */
+  markdown?: boolean;
   /** Still generating */
   streaming?: boolean;
   className?: string;
@@ -23,6 +27,7 @@ export function CopyBox({
   label = "Output",
   hideIfEmpty = false,
   large = false,
+  markdown = false,
   streaming = false,
   className,
   placeholder = "Waiting for model output…",
@@ -30,6 +35,15 @@ export function CopyBox({
   const [copied, setCopied] = useState(false);
   const [popout, setPopout] = useState(false);
   const value = typeof text === "string" ? text : String(text ?? "");
+
+  const mdHtml = useMemo(() => {
+    if (!markdown || !value.trim()) return "";
+    try {
+      return sanitizeHtml(markdownToHtml(value));
+    } catch {
+      return "";
+    }
+  }, [markdown, value]);
 
   const onCopy = useCallback(async () => {
     if (!value.trim()) return;
@@ -72,8 +86,10 @@ export function CopyBox({
             onClick={() => setPopout(true)}
             disabled={!value.trim() && !streaming}
             title="Pop out full-screen (text / markdown / HTML)"
+            aria-label="Pop out output"
           >
-            Pop out
+            <Icon name="popout" size={14} />
+            <span>Pop out</span>
           </button>
           <button
             type="button"
@@ -81,17 +97,27 @@ export function CopyBox({
             onClick={() => void onCopy()}
             disabled={!value.trim()}
             title="Copy this side’s output to clipboard"
+            aria-label={copied ? "Copied raw text" : "Copy raw text"}
           >
-            {copied ? "Copied" : "Copy"}
+            <Icon name={copied ? "check" : "copy"} size={14} />
+            <span>{copied ? "Copied" : "Copy"}</span>
           </button>
         </div>
       </div>
-      <pre
-        className={`${styles.box} ${!value.trim() ? styles.boxEmpty : ""}`}
-        tabIndex={0}
-      >
-        {value.trim() ? value : placeholder}
-      </pre>
+      {markdown && value.trim() && mdHtml ? (
+        <div
+          className={`${styles.mdBox} ${streaming ? styles.streaming : ""}`}
+          tabIndex={0}
+          dangerouslySetInnerHTML={{ __html: mdHtml }}
+        />
+      ) : (
+        <pre
+          className={`${styles.box} ${!value.trim() ? styles.boxEmpty : ""}`}
+          tabIndex={0}
+        >
+          {value.trim() ? value : placeholder}
+        </pre>
+      )}
       <OutputPopout
         open={popout}
         onClose={() => setPopout(false)}
