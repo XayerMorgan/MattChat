@@ -608,6 +608,12 @@ export function BridgeShell(props: Props) {
           <button
             type="button"
             className={`${styles.stationBtn} ${styles.stationLilac}`}
+            disabled={!sessionMetrics.length && !messages.length}
+            title={
+              !sessionMetrics.length && !messages.length
+                ? "Nothing to export yet — send a chat first"
+                : `Export session (${sessionMetrics.length} metrics, ${messages.length} messages)`
+            }
             onClick={onOpenExport}
           >
             <span className={styles.stationLabelWrap}>
