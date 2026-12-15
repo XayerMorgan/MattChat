@@ -724,16 +724,33 @@ export function BridgeShell(props: Props) {
         <header className={styles.header}>
           <div className={styles.headerLeft}>
             <h1 className={styles.modeTitle}>{modeTitle}</h1>
-            <div className={styles.modelChip}>
-              <span
-                className={`${styles.statusDot} ${
-                  runtimeA.conn === "ok" ? styles.statusDotOk : ""
-                }`}
-              />
-              <span>
-                {mode === "ab" ? `A: ${modelNameA} · B: ${modelNameB}` : modelNameA}
-              </span>
-            </div>
+            {mode === "single" && (
+              <div className={styles.modelChip}>
+                <span
+                  className={`${styles.statusDot} ${
+                    runtimeA.conn === "ok" ? styles.statusDotOk : ""
+                  }`}
+                />
+                {runtimeA.models.length > 0 ? (
+                  <select
+                    aria-label="Model A"
+                    className={styles.modelChipSelect}
+                    value={sourceA.model || runtimeA.defaultModelId || runtimeA.models[0]}
+                    onChange={(e) =>
+                      setSourceA((prev) => ({ ...prev, model: e.target.value }))
+                    }
+                  >
+                    {runtimeA.models.map((id) => (
+                      <option key={id} value={id}>
+                        {displayModelName(id)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span>{modelNameA}</span>
+                )}
+              </div>
+            )}
           </div>
 
           <div className={styles.cluster} aria-label="Live instrument cluster">
@@ -767,6 +784,91 @@ export function BridgeShell(props: Props) {
             </div>
           </div>
         </header>
+
+        {(mode === "ab" || mode === "autopilot") && (
+          <div className={styles.abModelBar} aria-label="Select Model A and Model B">
+            {(["a", "b"] as const).map((side) => {
+              const src = side === "a" ? sourceA : sourceB;
+              const setSrc = side === "a" ? setSourceA : setSourceB;
+              const rt = side === "a" ? runtimeA : runtimeB;
+              const fallbackName = side === "a" ? modelNameA : modelNameB;
+              const loadedIds = rt.modelDetails
+                .filter((m) => m.loaded)
+                .map((m) => m.id);
+              return (
+                <div
+                  key={side}
+                  className={`${styles.abModelSlot} ${
+                    side === "a" ? styles.abModelSlotA : styles.abModelSlotB
+                  }`}
+                >
+                  <span
+                    className={
+                      side === "a" ? styles.abSlotBadgeA : styles.abSlotBadgeB
+                    }
+                  >
+                    {side.toUpperCase()}
+                  </span>
+                  <select
+                    aria-label={`Source ${side.toUpperCase()} provider`}
+                    className={styles.abSlotProvider}
+                    value={src.provider}
+                    onChange={(e) => {
+                      const p = e.target.value as ProviderId;
+                      setSrc((prev) => ({
+                        ...prev,
+                        provider: p,
+                        baseUrl:
+                          p === "lmstudio"
+                            ? prev.baseUrl || lmStudioDefaultBaseUrl
+                            : "",
+                        model:
+                          p === "lmstudio" ? "" : PROVIDER_META[p].defaultModel,
+                      }));
+                    }}
+                  >
+                    {(Object.keys(PROVIDER_META) as ProviderId[]).map((pid) => (
+                      <option key={pid} value={pid}>
+                        {PROVIDER_META[pid].shortName}
+                      </option>
+                    ))}
+                  </select>
+                  {rt.models.length > 0 ? (
+                    <select
+                      aria-label={`Model ${side.toUpperCase()}`}
+                      className={styles.abSlotSelect}
+                      value={src.model || rt.defaultModelId || rt.models[0]}
+                      onChange={(e) =>
+                        setSrc((prev) => ({ ...prev, model: e.target.value }))
+                      }
+                    >
+                      {rt.models.map((id) => {
+                        const loaded =
+                          rt.hasLoadState && isLoadedModelId(id, loadedIds);
+                        return (
+                          <option key={id} value={id}>
+                            {loaded ? `● ${displayModelName(id)}` : displayModelName(id)}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  ) : (
+                    <select
+                      aria-label={`Model ${side.toUpperCase()}`}
+                      className={styles.abSlotSelect}
+                      value={src.model || ""}
+                      onChange={(e) =>
+                        setSrc((prev) => ({ ...prev, model: e.target.value }))
+                      }
+                    >
+                      <option value={src.model || ""}>{fallbackName}</option>
+                    </select>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Scrollable Conversation */}
         <div className={styles.chatScroll}>

@@ -161,7 +161,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px;
+  padding: 10px;
+  margin-right: 10px;
   border-radius: 12px;
   background: var(--surface-1);
   border: 1px solid var(--border);
@@ -328,17 +329,113 @@
   align-items: center;
   gap: 8px;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--surface-3) 75%, transparent);
   border: 1px solid var(--border-strong);
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text);
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 320px;
+}
+
+.modelChipSelect {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: none;
+  max-width: 240px;
+  cursor: pointer;
+}
+
+.modelChipSelect option {
+  background: var(--surface-1);
+  color: var(--text);
+}
+
+.abModelBar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-1);
+}
+
+.abModelSlot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.abModelSlotA {
+  border-left: 3px solid var(--amber-400);
+}
+
+.abModelSlotB {
+  border-left: 3px solid var(--sky-400);
+}
+
+.abSlotBadgeA,
+.abSlotBadgeB {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--on-accent);
+  flex-shrink: 0;
+}
+
+.abSlotBadgeA {
+  background: var(--amber-400);
+}
+
+.abSlotBadgeB {
+  background: var(--sky-400);
+}
+
+.abSlotSelect {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.abSlotProvider {
+  width: 112px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .abModelBar {
+    grid-template-columns: 1fr;
+    padding: 8px 12px;
+  }
 }
 
 .cluster {
@@ -649,8 +746,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
 }
 
 .dockTools {
@@ -658,6 +755,7 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .dockBtn {
