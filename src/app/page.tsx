@@ -1287,10 +1287,6 @@ export default function Home() {
   };
 
   const openExport = (mode: "export" | "clear") => {
-    if (mode === "export" && !sessionMetrics.length && !messages.length) {
-      setStatus("Nothing to export yet — send a chat first.");
-      return;
-    }
     if (mode === "clear") {
       abortRef.current?.abort();
       setBusy(false);
