@@ -18,7 +18,7 @@ import {
   type ProviderId,
   type SourceConfig,
 } from "@/lib/providers";
-import { PERSONALITIES } from "@/lib/personalities";
+import { PERSONALITIES, randomPersonality } from "@/lib/personalities";
 import { formatTokenCount } from "@/lib/tokens";
 import type { TimingStamp } from "@/lib/time";
 import type { QueryMetric } from "@/lib/sessionMetrics";
@@ -137,6 +137,12 @@ type Props = {
   setFastMode: (v: boolean) => void;
   personalityA: string;
   setPersonalityA: (v: string) => void;
+  personalityB: string;
+  setPersonalityB: (v: string) => void;
+  autopilotRounds: number;
+  setAutopilotRounds: (v: number) => void;
+  refereeRunning: boolean;
+  onJudgeDebate: () => void;
   systemPrompt: string;
   setSystemPrompt: (v: string) => void;
   input: string;
@@ -210,6 +216,12 @@ export function BridgeShell(props: Props) {
     setFastMode,
     personalityA,
     setPersonalityA,
+    personalityB,
+    setPersonalityB,
+    autopilotRounds,
+    setAutopilotRounds,
+    refereeRunning,
+    onJudgeDebate,
     systemPrompt,
     setSystemPrompt,
     input,
@@ -473,12 +485,44 @@ export function BridgeShell(props: Props) {
       </div>
 
       <div className={styles.inspSection}>
-        <div className={styles.inspHead}>Persona</div>
+        <div className={styles.inspHead}>
+          <span>
+            {mode === "single"
+              ? "Persona"
+              : `Persona ${inspTarget.toUpperCase()}`}
+          </span>
+          <button
+            type="button"
+            className={styles.debateIconBtn}
+            title="Roll a random personality"
+            onClick={() => {
+              const p = randomPersonality();
+              if (mode !== "single" && inspTarget === "b") {
+                setPersonalityB(p.id);
+              } else {
+                setPersonalityA(p.id);
+              }
+            }}
+          >
+            <Icon name="sparkles" size={12} />
+            <span>Randomize</span>
+          </button>
+        </div>
         <select
           aria-label="Persona"
           className={styles.inspSelect}
-          value={personalityA}
-          onChange={(e) => setPersonalityA(e.target.value)}
+          value={
+            mode !== "single" && inspTarget === "b"
+              ? personalityB
+              : personalityA
+          }
+          onChange={(e) => {
+            if (mode !== "single" && inspTarget === "b") {
+              setPersonalityB(e.target.value);
+            } else {
+              setPersonalityA(e.target.value);
+            }
+          }}
         >
           {PERSONALITIES.map((p) => (
             <option key={p.id} value={p.id}>
@@ -898,6 +942,99 @@ export function BridgeShell(props: Props) {
           </div>
         )}
 
+        {mode === "autopilot" && (
+          <div className={styles.debateBar} aria-label="Debate personas and rounds">
+            <div className={styles.debateGroup}>
+              <span className={styles.debateLabel}>A Persona</span>
+              <select
+                aria-label="Debater A personality"
+                className={styles.debateSelect}
+                value={personalityA}
+                disabled={autopilotRunning}
+                onChange={(e) => setPersonalityA(e.target.value)}
+              >
+                {PERSONALITIES.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={styles.debateIconBtn}
+                disabled={autopilotRunning}
+                title="Randomize Debater A personality"
+                onClick={() => setPersonalityA(randomPersonality().id)}
+              >
+                <Icon name="sparkles" size={12} />
+              </button>
+            </div>
+
+            <div className={styles.debateGroup}>
+              <span className={styles.debateLabel}>B Persona</span>
+              <select
+                aria-label="Debater B personality"
+                className={styles.debateSelect}
+                value={personalityB}
+                disabled={autopilotRunning}
+                onChange={(e) => setPersonalityB(e.target.value)}
+              >
+                {PERSONALITIES.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={styles.debateIconBtn}
+                disabled={autopilotRunning}
+                title="Randomize Debater B personality"
+                onClick={() => setPersonalityB(randomPersonality().id)}
+              >
+                <Icon name="sparkles" size={12} />
+              </button>
+            </div>
+
+            <div className={styles.debateGroup}>
+              <span className={styles.debateLabel}>Rounds</span>
+              <select
+                aria-label="Debate rounds"
+                className={styles.debateSelect}
+                value={String(autopilotRounds)}
+                disabled={autopilotRunning}
+                onChange={(e) => setAutopilotRounds(Number(e.target.value))}
+              >
+                <option value="0">∞ Until Stopped</option>
+                {[1, 2, 3, 4, 5, 6, 8, 10].map((r) => (
+                  <option key={r} value={String(r)}>
+                    {r} round{r === 1 ? "" : "s"}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={styles.debateIconBtn}
+                disabled={
+                  busy ||
+                  refereeRunning ||
+                  !messages.some(
+                    (msg) =>
+                      msg.kind === "autopilot" &&
+                      !msg.error &&
+                      Boolean(msg.content.trim())
+                  )
+                }
+                onClick={onJudgeDebate}
+                title="Have the AI Referee judge the debate"
+              >
+                <Icon name="scale" size={13} />
+                <span>{refereeRunning ? "Judging…" : "Judge Debate"}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Scrollable Conversation */}
         <div className={styles.chatScroll}>
           <div className={mode === "ab" ? styles.chatColWide : styles.chatCol}>
@@ -922,10 +1059,29 @@ export function BridgeShell(props: Props) {
                         ? "Enter a prompt below to benchmark TTFT and tokens/s."
                         : mode === "ab"
                           ? "Send once to compare Source A and Source B in parallel."
-                          : "Enter a debate topic below to start Session A vs Session B."}
+                          : "Enter a debate topic below or pick a starter to start Session A vs Session B."}
                     </div>
                   </div>
                 </div>
+                {mode === "autopilot" && (
+                  <div className={styles.starterRow}>
+                    {[
+                      "Debate whether local open-weights models will beat cloud frontier models by 2027.",
+                      "Debate the best architecture for an autonomous Starfleet bridge diagnostic AI.",
+                      "Socratic debate: What makes an AI interface genuinely humane?",
+                    ].map((topic) => (
+                      <button
+                        key={topic}
+                        type="button"
+                        className={styles.starterChip}
+                        disabled={busy}
+                        onClick={() => setInput(topic)}
+                      >
+                        {topic}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               messages.map((m) => {

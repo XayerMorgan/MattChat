@@ -4009,6 +4009,12 @@ export default function Home() {
           setFastMode={setFastMode}
           personalityA={personalityA}
           setPersonalityA={(v) => setPersonalityA(v as typeof personalityA)}
+          personalityB={personalityB}
+          setPersonalityB={(v) => setPersonalityB(v as typeof personalityB)}
+          autopilotRounds={autopilotRounds}
+          setAutopilotRounds={setAutopilotRounds}
+          refereeRunning={refereeRunning}
+          onJudgeDebate={() => void runReferee()}
           systemPrompt={systemPrompt}
           setSystemPrompt={setSystemPrompt}
           input={input}
