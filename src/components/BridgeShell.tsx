@@ -596,7 +596,8 @@ export function BridgeShell(props: Props) {
           <button
             type="button"
             className={`${styles.stationBtn} ${styles.stationSky}`}
-            onClick={() => inspRef.current?.scrollIntoView({ behavior: "smooth" })}
+            onClick={onOpenKeys}
+            title="Configure LM Studio host, API keys, and model sources"
           >
             <span className={styles.stationLabelWrap}>
               <span className={styles.stationNum}>04</span>
