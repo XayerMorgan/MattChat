@@ -328,7 +328,7 @@ export function aggregateDebateMarkdown(opts: AggregateDebateOptions): string {
   out.push("");
   out.push(`- **Topic:** ${opts.topic?.trim() || "*(No topic provided)*"}`);
   out.push(
-    `- **Models Compared:** **Session A:** \`${modelAName}\` (${opts.sideA.provider}) vs **Session B:** \`${modelBName}\` (${opts.sideB.provider})`
+    `- **Models Compared:** **Session A:** \`${modelAName}\` (${opts.sideA.provider}, Persona: ${opts.sideA.personality}) vs **Session B:** \`${modelBName}\` (${opts.sideB.provider}, Persona: ${opts.sideB.personality})`
   );
   out.push(`- **Total Turns:** ${completedTurns.length}`);
   out.push(`- **Exported:** ${new Date().toISOString()}`);
@@ -338,14 +338,16 @@ export function aggregateDebateMarkdown(opts: AggregateDebateOptions): string {
   // ── STACK 1: TECHNICAL DATA, TOKEN SPEED & TELEMETRY ──
   out.push("## Stack 1 — Technical Data, Token Speed & Telemetry");
   out.push("");
-  out.push("| Metric | Session A (`" + modelAName + "`) | Session B (`" + modelBName + "`) |");
+  out.push(
+    `| Metric | Session A (\`${modelAName}\` · Persona: ${opts.sideA.personality}) | Session B (\`${modelBName}\` · Persona: ${opts.sideB.personality}) |`
+  );
   out.push("|---|---|---|");
   out.push(
     `| **Provider** | \`${opts.sideA.provider}\` | \`${opts.sideB.provider}\` |`
   );
   out.push(`| **Model** | \`${modelAName}\` | \`${modelBName}\` |`);
   out.push(
-    `| **Personality** | ${opts.sideA.personality} | ${opts.sideB.personality} |`
+    `| **Persona** | ${opts.sideA.personality} | ${opts.sideB.personality} |`
   );
   out.push(`| **Turns** | ${turnsA.length} | ${turnsB.length} |`);
   out.push(
@@ -565,11 +567,14 @@ export function buildConsolidatedAbReportMarkdown(
     }
   );
 
+  const personaA = opts.sideA.personality?.trim() || "Default";
+  const personaB = opts.sideB.personality?.trim() || "Default";
+
   out.push("# MattChat A/B Comparison Report");
   out.push("");
   out.push(`- **Topic / Prompt:** ${opts.prompt?.trim() || "*(Empty prompt)*"}`);
   out.push(
-    `- **Models Compared:** **Side A:** \`${modelAName}\` (${opts.sideA.provider}) vs **Side B:** \`${modelBName}\` (${opts.sideB.provider})`
+    `- **Models Compared:** **Session A:** \`${modelAName}\` (${opts.sideA.provider}, Persona: ${personaA}) vs **Session B:** \`${modelBName}\` (${opts.sideB.provider}, Persona: ${personaB})`
   );
   out.push(`- **Exported:** ${new Date().toISOString()}`);
   if (opts.startIso) out.push(`- **Run Started:** ${opts.startIso}`);
@@ -579,17 +584,15 @@ export function buildConsolidatedAbReportMarkdown(
   // ── STACK 1: TECHNICAL DATA, TOKEN SPEED & TELEMETRY ──
   out.push("## Stack 1 — Technical Data, Token Speed & Telemetry");
   out.push("");
-  out.push(`| Metric | Side A (\`${modelAName}\`) | Side B (\`${modelBName}\`) |`);
+  out.push(
+    `| Metric | Session A (\`${modelAName}\` · Persona: ${personaA}) | Session B (\`${modelBName}\` · Persona: ${personaB}) |`
+  );
   out.push("|---|---|---|");
   out.push(
     `| **Provider** | \`${opts.sideA.provider}\` | \`${opts.sideB.provider}\` |`
   );
   out.push(`| **Model** | \`${modelAName}\` | \`${modelBName}\` |`);
-  if (opts.sideA.personality || opts.sideB.personality) {
-    out.push(
-      `| **Personality** | ${opts.sideA.personality || "—"} | ${opts.sideB.personality || "—"} |`
-    );
-  }
+  out.push(`| **Persona** | ${personaA} | ${personaB} |`);
   out.push(
     `| **Total Time to Respond** | ${fmtMs(opts.sideA.durationMs)} | ${fmtMs(opts.sideB.durationMs)} |`
   );
@@ -737,11 +740,12 @@ export function buildRefereeMessages(
     "Evaluate both models on BOTH answer quality (arguments, evidence, rebuttals, clarity) AND performance efficiency (token speed tok/s and total aggregate time to respond) as part of the winning equation.",
     "",
     "Structure your judgment clearly in Markdown using these sections:",
-    "1. **Winner:** Start with a single clear line naming both the side and the model, e.g. `Winner: Session A (<model>)`, `Winner: Session B (<model>)`, or `Winner: Tie`.",
-    "2. **Scorecard:** A Markdown table scoring Session A (<model>) vs Session B (<model>) (0–10) on: Argumentation & Logic, Evidence & Specificity, Rebuttal & Engagement, Clarity & Persuasiveness, Speed & Efficiency (tok/s & total response time), and Total (/50).",
+    "0. **Topic:** State the exact debate topic clearly on its own line (`**Topic:** <topic>`).",
+    "1. **Winner:** Start with a single clear line naming the side, model, and persona, e.g. `Winner: Session A (<model> · Persona: <persona>)`, `Winner: Session B (<model> · Persona: <persona>)`, or `Winner: Tie`.",
+    "2. **Scorecard:** A Markdown table scoring `Session A (<model> · Persona: <personaA>)` vs `Session B (<model> · Persona: <personaB>)` (0–10) on: Argumentation & Logic, Evidence & Specificity, Rebuttal & Engagement, Clarity & Persuasiveness, Speed & Efficiency (tok/s & total response time), and Total (/50). Always include each session's exact assigned persona in the column header.",
     "3. **Speed & Response-Time Factor:** Explicitly compare token speed (tok/s) and total aggregate response time between the two models and state how that affected your decision.",
-    "4. **Session A (<model>) — Strengths & Weaknesses**",
-    "5. **Session B (<model>) — Strengths & Weaknesses**",
+    "4. **Session A (<model> · Persona: <personaA>) — Strengths & Weaknesses**",
+    "5. **Session B (<model> · Persona: <personaB>) — Strengths & Weaknesses**",
     "6. **Key Turning Points:** Cite specific turns where the debate shifted.",
     "7. **Final Ruling:** Concise 2–4 sentence synthesis naming the winning model and why it prevailed overall.",
     focus ? `\nAdditional judging focus from the user: ${focus}` : "",
@@ -779,11 +783,12 @@ export function buildAbRefereeMessages(
     "Judge which model did better overall by weighing BOTH output quality (accuracy, completeness, clarity, usefulness) AND speed/efficiency (token speed tok/s and total response time) as part of the equation.",
     "",
     "Structure your judgment clearly in Markdown using these sections:",
-    "1. **Winner:** Start with a single clear line naming both the side and the model, e.g. `Winner: Session A (<model>)`, `Winner: Session B (<model>)`, or `Winner: Tie`.",
-    "2. **Scorecard:** A Markdown table scoring Side A (<model>) vs Side B (<model>) (0–10) on: Accuracy & Depth, Completeness, Clarity & Structure, Usefulness, Speed & Efficiency (tok/s & total time), and Total (/50).",
+    "0. **Topic:** State the exact prompt/topic clearly on its own line (`**Topic:** <topic>`).",
+    "1. **Winner:** Start with a single clear line naming the side, model, and persona, e.g. `Winner: Session A (<model> · Persona: <persona>)`, `Winner: Session B (<model> · Persona: <persona>)`, or `Winner: Tie`.",
+    "2. **Scorecard:** A Markdown table scoring `Session A (<model> · Persona: <personaA>)` vs `Session B (<model> · Persona: <personaB>)` (0–10) on: Accuracy & Depth, Completeness, Clarity & Structure, Usefulness, Speed & Efficiency (tok/s & total time), and Total (/50). Always include each session's exact assigned persona in the column header.",
     "3. **Speed & Response-Time Factor:** Explicitly compare token speed (tok/s) and total time to respond between the two models.",
-    "4. **Side A (<model>) — Strengths & Weaknesses**",
-    "5. **Side B (<model>) — Strengths & Weaknesses**",
+    "4. **Session A (<model> · Persona: <personaA>) — Strengths & Weaknesses**",
+    "5. **Session B (<model> · Persona: <personaB>) — Strengths & Weaknesses**",
     "6. **Final Ruling:** Concise 2–3 sentence verdict naming the winning model.",
     focus ? `\nAdditional judging focus from the user: ${focus}` : "",
   ]
