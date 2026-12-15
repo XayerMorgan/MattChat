@@ -392,12 +392,23 @@ export function BridgeShell(props: Props) {
           <button
             type="button"
             className={styles.inspBtn}
-            onClick={() => onScan(inspTarget)}
+            onClick={() => {
+              if (mode === "ab" || mode === "autopilot") {
+                onScan("a");
+                onScan("b");
+              } else {
+                onScan(inspTarget);
+              }
+            }}
             disabled={activeRuntime.conn === "loading"}
           >
             <Icon name="scan" size={14} />
             <span>
-              {activeRuntime.conn === "loading" ? "Scanning…" : "Scan"}
+              {activeRuntime.conn === "loading"
+                ? "Scanning…"
+                : mode === "ab" || mode === "autopilot"
+                  ? "Scan A & B"
+                  : "Scan"}
             </span>
           </button>
           <button
@@ -792,7 +803,14 @@ export function BridgeShell(props: Props) {
             {(["a", "b"] as const).map((side) => {
               const src = side === "a" ? sourceA : sourceB;
               const setSrc = side === "a" ? setSourceA : setSourceB;
-              const rt = side === "a" ? runtimeA : runtimeB;
+              const rawRt = side === "a" ? runtimeA : runtimeB;
+              const rt =
+                side === "b" &&
+                rawRt.models.length === 0 &&
+                src.provider === sourceA.provider &&
+                runtimeA.models.length > 0
+                  ? runtimeA
+                  : rawRt;
               const fallbackName = side === "a" ? modelNameA : modelNameB;
               const loadedIds = rt.modelDetails
                 .filter((m) => m.loaded)
