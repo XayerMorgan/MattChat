@@ -4011,6 +4011,10 @@ export default function Home() {
           setPersonalityA={(v) => setPersonalityA(v as typeof personalityA)}
           personalityB={personalityB}
           setPersonalityB={(v) => setPersonalityB(v as typeof personalityB)}
+          customPersonalityA={customPersonalityA}
+          setCustomPersonalityA={setCustomPersonalityA}
+          customPersonalityB={customPersonalityB}
+          setCustomPersonalityB={setCustomPersonalityB}
           autopilotRounds={autopilotRounds}
           setAutopilotRounds={setAutopilotRounds}
           refereeRunning={refereeRunning}

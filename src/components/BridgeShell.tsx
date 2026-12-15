@@ -139,6 +139,10 @@ type Props = {
   setPersonalityA: (v: string) => void;
   personalityB: string;
   setPersonalityB: (v: string) => void;
+  customPersonalityA: string;
+  setCustomPersonalityA: (v: string) => void;
+  customPersonalityB: string;
+  setCustomPersonalityB: (v: string) => void;
   autopilotRounds: number;
   setAutopilotRounds: (v: number) => void;
   refereeRunning: boolean;
@@ -218,6 +222,10 @@ export function BridgeShell(props: Props) {
     setPersonalityA,
     personalityB,
     setPersonalityB,
+    customPersonalityA,
+    setCustomPersonalityA,
+    customPersonalityB,
+    setCustomPersonalityB,
     autopilotRounds,
     setAutopilotRounds,
     refereeRunning,
@@ -530,6 +538,27 @@ export function BridgeShell(props: Props) {
             </option>
           ))}
         </select>
+        {(mode !== "single" && inspTarget === "b"
+          ? personalityB
+          : personalityA) === "custom" && (
+          <textarea
+            aria-label="Custom persona instructions"
+            className={styles.inspTextarea}
+            placeholder="Describe how the model should act (tone, style, constraints)…"
+            value={
+              mode !== "single" && inspTarget === "b"
+                ? customPersonalityB
+                : customPersonalityA
+            }
+            onChange={(e) => {
+              if (mode !== "single" && inspTarget === "b") {
+                setCustomPersonalityB(e.target.value);
+              } else {
+                setCustomPersonalityA(e.target.value);
+              }
+            }}
+          />
+        )}
       </div>
 
       <div className={styles.inspSection}>
@@ -968,6 +997,17 @@ export function BridgeShell(props: Props) {
               >
                 <Icon name="sparkles" size={12} />
               </button>
+              {personalityA === "custom" && (
+                <input
+                  type="text"
+                  aria-label="Custom Debater A persona"
+                  className={styles.debateSelect}
+                  placeholder="Type custom A persona…"
+                  value={customPersonalityA}
+                  disabled={autopilotRunning}
+                  onChange={(e) => setCustomPersonalityA(e.target.value)}
+                />
+              )}
             </div>
 
             <div className={styles.debateGroup}>
@@ -994,6 +1034,17 @@ export function BridgeShell(props: Props) {
               >
                 <Icon name="sparkles" size={12} />
               </button>
+              {personalityB === "custom" && (
+                <input
+                  type="text"
+                  aria-label="Custom Debater B persona"
+                  className={styles.debateSelect}
+                  placeholder="Type custom B persona…"
+                  value={customPersonalityB}
+                  disabled={autopilotRunning}
+                  onChange={(e) => setCustomPersonalityB(e.target.value)}
+                />
+              )}
             </div>
 
             <div className={styles.debateGroup}>
@@ -1439,6 +1490,16 @@ export function BridgeShell(props: Props) {
                     </option>
                   ))}
                 </select>
+                {personalityA === "custom" && (
+                  <input
+                    type="text"
+                    aria-label="Custom persona"
+                    className={styles.dockSelect}
+                    placeholder="Type custom persona…"
+                    value={customPersonalityA}
+                    onChange={(e) => setCustomPersonalityA(e.target.value)}
+                  />
+                )}
                 <span className={styles.dockHint}>
                   ⏎ send · ⇧⏎ new line · Esc stop
                 </span>
