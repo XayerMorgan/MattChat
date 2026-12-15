@@ -320,6 +320,7 @@ export function BridgeShell(props: Props) {
           value={activeSource.provider}
           onChange={(e) => {
             const p = e.target.value as ProviderId;
+            const target = inspTarget;
             setActiveSource((prev) => ({
               ...prev,
               provider: p,
@@ -329,6 +330,7 @@ export function BridgeShell(props: Props) {
                   : "",
               model: p === "lmstudio" ? "" : PROVIDER_META[p].defaultModel,
             }));
+            window.setTimeout(() => onScan(target), 50);
           }}
         >
           {(Object.keys(PROVIDER_META) as ProviderId[]).map((pid) => (
@@ -825,6 +827,7 @@ export function BridgeShell(props: Props) {
                         model:
                           p === "lmstudio" ? "" : PROVIDER_META[p].defaultModel,
                       }));
+                      window.setTimeout(() => onScan(side), 50);
                     }}
                   >
                     {(Object.keys(PROVIDER_META) as ProviderId[]).map((pid) => (
