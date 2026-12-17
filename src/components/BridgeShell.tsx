@@ -5,7 +5,8 @@ import { CopyBox } from "@/components/CopyBox";
 import { ErrorCard } from "@/components/ErrorCard";
 import { Icon } from "@/components/Icon";
 import { ThinkingBlock } from "@/components/ThinkingBlock";
-import { TimingStrip } from "@/components/TimingStrip";
+import { TimingCompare, TimingStrip } from "@/components/TimingStrip";
+import { appVersionLabel } from "@/lib/appMeta";
 import {
   AttachmentPreviewList,
   type AttachmentPreviewItem,
@@ -262,11 +263,25 @@ export function BridgeShell(props: Props) {
   const setActiveSource = inspTarget === "a" ? setSourceA : setSourceB;
   const activeRuntime = inspTarget === "a" ? runtimeA : runtimeB;
 
+  const lastAnsweredModel = useMemo(() => {
+    let a = "";
+    let b = "";
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      if (!a && msg.kind === "ab" && msg.a.model) a = msg.a.model;
+      if (!b && msg.kind === "ab" && msg.b.model) b = msg.b.model;
+      if (!a && msg.kind === "autopilot" && msg.speaker === "a" && msg.model) a = msg.model;
+      if (!b && msg.kind === "autopilot" && msg.speaker === "b" && msg.model) b = msg.model;
+      if (a && b) break;
+    }
+    return { a, b };
+  }, [messages]);
+
   const modelNameA = displayModelName(
-    sourceA.model || runtimeA.defaultModelId || "no model"
+    sourceA.model || runtimeA.defaultModelId || lastAnsweredModel.a || "no model"
   );
   const modelNameB = displayModelName(
-    sourceB.model || runtimeB.defaultModelId || "no model"
+    sourceB.model || runtimeB.defaultModelId || lastAnsweredModel.b || "no model"
   );
 
   const cluster = useMemo(() => {
@@ -614,7 +629,7 @@ export function BridgeShell(props: Props) {
           <span className={styles.elbowWordmark}>
             {(clientName || "MattChat").toUpperCase()}
           </span>
-          <span className={styles.elbowSub}>v0.3 · LCARS</span>
+          <span className={styles.elbowSub}>{appVersionLabel()} · LCARS</span>
         </div>
 
         <nav className={styles.stations} aria-label="Bridge stations">
@@ -1218,87 +1233,99 @@ export function BridgeShell(props: Props) {
                   const maxTtft = Math.max(m.a.ttftMs ?? 0, m.b.ttftMs ?? 0, 1);
                   return (
                     <div key={m.id} className={styles.replyAppear}>
-                      <div className={styles.abScreens}>
-                        {(["a", "b"] as const).map((side) => {
-                          const pane = side === "a" ? m.a : m.b;
-                          return (
-                            <section
-                              key={side}
-                              className={
-                                side === "a" ? styles.screenA : styles.screenB
-                              }
-                            >
-                              <div className={styles.screenHead}>
-                                <span>
-                                  Side {side.toUpperCase()} ·{" "}
-                                  {displayModelName(pane.model || (side === "a" ? modelNameA : modelNameB))}
-                                </span>
-                                <span>{fmtMs(pane.latencyMs)}</span>
-                              </div>
-                              <div className={styles.raceWrap}>
-                                <div className={styles.raceRow}>
-                                  <span>TTFT</span>
-                                  <div className={styles.raceTrack}>
-                                    <div
-                                      className={
-                                        side === "a"
-                                          ? styles.raceFillA
-                                          : styles.raceFillB
-                                      }
-                                      style={{
-                                        width: `${Math.round(
-                                          ((pane.ttftMs ?? 0) / maxTtft) * 100
-                                        )}%`,
-                                      }}
-                                    />
-                                  </div>
-                                  <span>{fmtMs(pane.ttftMs)}</span>
-                                </div>
-                                <div className={styles.raceRow}>
-                                  <span>Total</span>
-                                  <div className={styles.raceTrack}>
-                                    <div
-                                      className={
-                                        side === "a"
-                                          ? styles.raceFillA
-                                          : styles.raceFillB
-                                      }
-                                      style={{
-                                        width: `${Math.round(
-                                          ((pane.latencyMs ?? 0) / maxDur) * 100
-                                        )}%`,
-                                      }}
-                                    />
-                                  </div>
+                      <div className={styles.abPairWrap}>
+                        <div className={styles.abScreens}>
+                          {(["a", "b"] as const).map((side) => {
+                            const pane = side === "a" ? m.a : m.b;
+                            return (
+                              <section
+                                key={side}
+                                className={
+                                  side === "a" ? styles.screenA : styles.screenB
+                                }
+                              >
+                                <div className={styles.screenHead}>
+                                  <span>
+                                    Side {side.toUpperCase()} ·{" "}
+                                    {displayModelName(
+                                      pane.model ||
+                                        (side === "a" ? modelNameA : modelNameB)
+                                    )}
+                                  </span>
                                   <span>{fmtMs(pane.latencyMs)}</span>
                                 </div>
-                              </div>
-                              {pane.error ? (
-                                <ErrorCard
-                                  model={displayModelName(pane.model)}
-                                  host={
-                                    side === "a"
-                                      ? sourceA.baseUrl
-                                      : sourceB.baseUrl
-                                  }
-                                  error={pane.error}
-                                  code={pane.errorCode}
-                                  durationMs={pane.latencyMs}
-                                  onRetry={() => onSend(m.prompt)}
-                                  onRescan={() => onScan(side)}
-                                  disabled={busy}
-                                />
-                              ) : (
-                                <CopyBox
-                                  text={pane.text || ""}
-                                  label={`Side ${side.toUpperCase()} output`}
-                                  markdown
-                                  streaming={Boolean(pane.loading)}
-                                />
-                              )}
-                            </section>
-                          );
-                        })}
+                                <div className={styles.raceWrap}>
+                                  <div className={styles.raceRow}>
+                                    <span>TTFT</span>
+                                    <div className={styles.raceTrack}>
+                                      <div
+                                        className={
+                                          side === "a"
+                                            ? styles.raceFillA
+                                            : styles.raceFillB
+                                        }
+                                        style={{
+                                          width: `${Math.round(
+                                            ((pane.ttftMs ?? 0) / maxTtft) * 100
+                                          )}%`,
+                                        }}
+                                      />
+                                    </div>
+                                    <span>{fmtMs(pane.ttftMs)}</span>
+                                  </div>
+                                  <div className={styles.raceRow}>
+                                    <span>Total</span>
+                                    <div className={styles.raceTrack}>
+                                      <div
+                                        className={
+                                          side === "a"
+                                            ? styles.raceFillA
+                                            : styles.raceFillB
+                                        }
+                                        style={{
+                                          width: `${Math.round(
+                                            ((pane.latencyMs ?? 0) / maxDur) * 100
+                                          )}%`,
+                                        }}
+                                      />
+                                    </div>
+                                    <span>{fmtMs(pane.latencyMs)}</span>
+                                  </div>
+                                </div>
+                                {pane.error ? (
+                                  <ErrorCard
+                                    model={displayModelName(pane.model)}
+                                    host={
+                                      side === "a"
+                                        ? sourceA.baseUrl
+                                        : sourceB.baseUrl
+                                    }
+                                    error={pane.error}
+                                    code={pane.errorCode}
+                                    durationMs={pane.latencyMs}
+                                    onRetry={() => onSend(m.prompt)}
+                                    onRescan={() => onScan(side)}
+                                    disabled={busy}
+                                  />
+                                ) : (
+                                  <CopyBox
+                                    text={pane.text || ""}
+                                    label={`Side ${side.toUpperCase()} output`}
+                                    markdown
+                                    frameless
+                                    streaming={Boolean(pane.loading)}
+                                  />
+                                )}
+                              </section>
+                            );
+                          })}
+                        </div>
+                        <TimingCompare
+                          a={m.a.timing}
+                          b={m.b.timing}
+                          aLabel={`Side A · ${displayModelName(m.a.model || modelNameA)}`}
+                          bLabel={`Side B · ${displayModelName(m.b.model || modelNameB)}`}
+                        />
                       </div>
 
                       <div className={styles.verdictRibbon} style={{ marginTop: 12 }}>
@@ -1362,38 +1389,89 @@ export function BridgeShell(props: Props) {
                 }
 
                 if (m.kind === "autopilot") {
-                  return (
-                    <div
-                      key={m.id}
-                      className={`${styles.replyCard} ${styles.replyAppear}`}
+                  const idx = messages.indexOf(m);
+                  const prev = idx > 0 ? messages[idx - 1] : null;
+                  const next = idx < messages.length - 1 ? messages[idx + 1] : null;
+
+                  // If this is a B turn immediately following an A turn, it was already rendered as the right column of that pair.
+                  if (
+                    m.speaker === "b" &&
+                    prev?.kind === "autopilot" &&
+                    prev.speaker === "a"
+                  ) {
+                    return null;
+                  }
+
+                  const pairedB =
+                    m.speaker === "a" &&
+                    next?.kind === "autopilot" &&
+                    next.speaker === "b"
+                      ? next
+                      : null;
+
+                  const renderTurnCard = (
+                    turnMsg: Extract<BridgeMessage, { kind: "autopilot" }>
+                  ) => (
+                    <section
+                      key={turnMsg.id}
+                      className={
+                        turnMsg.speaker === "a" ? styles.screenA : styles.screenB
+                      }
                     >
-                      <div className={styles.replyMeta}>
-                        <strong>
-                          Turn {m.turn} · Session {m.speaker.toUpperCase()} (
-                          {displayModelName(m.model)})
-                        </strong>
-                        <span>{fmtMs(m.timing?.durationMs)}</span>
+                      <div className={styles.screenHead}>
+                        <span>
+                          Turn {turnMsg.turn} · Session{" "}
+                          {turnMsg.speaker.toUpperCase()} ·{" "}
+                          {displayModelName(
+                            turnMsg.model ||
+                              (turnMsg.speaker === "a" ? modelNameA : modelNameB)
+                          )}
+                        </span>
+                        <span>{fmtMs(turnMsg.timing?.durationMs)}</span>
                       </div>
-                      {m.error ? (
+                      {turnMsg.error ? (
                         <ErrorCard
-                          model={displayModelName(m.model)}
-                          error={m.error}
-                          durationMs={m.timing?.durationMs}
+                          model={displayModelName(turnMsg.model)}
+                          error={turnMsg.error}
+                          durationMs={turnMsg.timing?.durationMs}
                           disabled={busy}
                         />
                       ) : (
                         <CopyBox
-                          text={m.content || ""}
-                          label={`Turn ${m.turn}`}
+                          text={turnMsg.content || ""}
+                          label={`Turn ${turnMsg.turn}`}
                           markdown
-                          streaming={Boolean(m.loading)}
+                          frameless
+                          streaming={Boolean(turnMsg.loading)}
                         />
                       )}
-                      <TimingStrip
-                        timing={m.timing}
-                        tokensPerSec={m.tokens?.tokensPerSec}
-                        outTokens={m.tokens?.outTokens}
-                      />
+                      {!pairedB && (
+                        <TimingStrip
+                          timing={turnMsg.timing}
+                          tokensPerSec={turnMsg.tokens?.tokensPerSec}
+                          outTokens={turnMsg.tokens?.outTokens}
+                        />
+                      )}
+                    </section>
+                  );
+
+                  return (
+                    <div
+                      key={m.id}
+                      className={`${styles.abPairWrap} ${styles.replyAppear}`}
+                    >
+                      <div className={styles.abScreens}>
+                        {renderTurnCard(m)}
+                        {pairedB ? renderTurnCard(pairedB) : null}
+                      </div>
+                      {pairedB && (
+                        <TimingCompare
+                          a={m.timing}
+                          b={pairedB.timing}
+                          aLabel={`Turn ${m.turn} · A (${displayModelName(m.model || modelNameA)})`}
+                          bLabel={`Turn ${pairedB.turn} · B (${displayModelName(pairedB.model || modelNameB)})`}
+                        />
+                      )}
                     </div>
                   );
                 }

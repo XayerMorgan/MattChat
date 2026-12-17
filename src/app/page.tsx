@@ -3514,11 +3514,11 @@ export default function Home() {
               <label
                 htmlFor={`custom-personality-${which}`}
                 style={{
-                  fontSize: "0.74rem",
+                  fontSize: "12px",
                   fontWeight: 600,
                   color: "var(--text-muted)",
                   display: "block",
-                  marginBottom: "0.25rem",
+                  marginBottom: "4px",
                 }}
               >
                 Custom Personality Prompt ({which.toUpperCase()})
@@ -3620,10 +3620,30 @@ export default function Home() {
 
   const displayName = clientName.trim() || DEFAULT_CLIENT_NAME;
 
+  let lastAnsweredA = "";
+  let lastAnsweredB = "";
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (!lastAnsweredA && msg.kind === "ab" && msg.a.model) lastAnsweredA = msg.a.model;
+    if (!lastAnsweredB && msg.kind === "ab" && msg.b.model) lastAnsweredB = msg.b.model;
+    if (!lastAnsweredA && msg.kind === "autopilot" && msg.speaker === "a" && msg.model) {
+      lastAnsweredA = msg.model;
+    }
+    if (!lastAnsweredB && msg.kind === "autopilot" && msg.speaker === "b" && msg.model) {
+      lastAnsweredB = msg.model;
+    }
+    if (lastAnsweredA && lastAnsweredB) break;
+  }
+
+  const effectiveModelA =
+    sourceA.model || runtimeA.defaultModelId || lastAnsweredA;
+  const effectiveModelB =
+    sourceB.model || runtimeB.defaultModelId || lastAnsweredB;
+
   const topSub =
     mode === "single"
-      ? sourceLabel(sourceA.provider, sourceA.model)
-      : `A: ${sourceLabel(sourceA.provider, sourceA.model)}  ·  B: ${sourceLabel(sourceB.provider, sourceB.model)}`;
+      ? sourceLabel(sourceA.provider, effectiveModelA)
+      : `A: ${sourceLabel(sourceA.provider, effectiveModelA)}  ·  B: ${sourceLabel(sourceB.provider, effectiveModelB)}`;
 
   const renderRefereeConfigRow = (sideWord: "Side" | "Session") => {
     const refCatalog = getRefereeCatalog();
@@ -3639,10 +3659,10 @@ export default function Home() {
             }
           >
             <option value="a">
-              {sideWord} A ({shortModel(sourceA.model)})
+              {sideWord} A ({shortModel(effectiveModelA)})
             </option>
             <option value="b">
-              {sideWord} B ({shortModel(sourceB.model)})
+              {sideWord} B ({shortModel(effectiveModelB)})
             </option>
             <option value="custom">LM Studio / Other Model</option>
           </select>
@@ -4399,33 +4419,35 @@ export default function Home() {
             </button>
           </div>
           <div className={styles.topActions}>
-            <button
-              type="button"
-              className={styles.ghostBtn}
-              title="Switch to LCARS Bridge Console layout"
-              onClick={() => switchLayout("bridge")}
-            >
-              <Icon name="split" size={14} />
-              <span>Bridge</span>
-            </button>
-            <button
-              type="button"
-              className={styles.ghostBtn}
-              disabled={!sessionMetrics.length && !messages.length}
-              title="Export metrics CSV and/or full chat transcript"
-              onClick={() => openExport("export")}
-            >
-              <Icon name="download" size={14} />
-              <span>
-                Export
-                {sessionMetrics.length > 0 ? ` (${sessionMetrics.length})` : ""}
-              </span>
-            </button>
-            <ApiKeysButton
-              configuredCount={configuredKeysCount}
-              onClick={() => setApiConfigOpen(true)}
-            />
-            <HelpButton onClick={() => setHelpOpen(true)} />
+            <div className={styles.desktopTopActions}>
+              <button
+                type="button"
+                className={styles.ghostBtn}
+                title="Switch to LCARS Bridge Console layout"
+                onClick={() => switchLayout("bridge")}
+              >
+                <Icon name="split" size={14} />
+                <span>Bridge</span>
+              </button>
+              <button
+                type="button"
+                className={styles.ghostBtn}
+                disabled={!sessionMetrics.length && !messages.length}
+                title="Export metrics CSV and/or full chat transcript"
+                onClick={() => openExport("export")}
+              >
+                <Icon name="download" size={14} />
+                <span>
+                  Export
+                  {sessionMetrics.length > 0 ? ` (${sessionMetrics.length})` : ""}
+                </span>
+              </button>
+              <ApiKeysButton
+                configuredCount={configuredKeysCount}
+                onClick={() => setApiConfigOpen(true)}
+              />
+              <HelpButton onClick={() => setHelpOpen(true)} />
+            </div>
             <div className={styles.moreMenuWrap} ref={topMenuRef}>
               <button
                 type="button"
@@ -4433,13 +4455,58 @@ export default function Home() {
                 aria-label="More actions"
                 aria-expanded={topMenuOpen}
                 aria-haspopup="menu"
-                title="More actions (Retry scan, Clear all chats)"
+                title="More actions (Bridge, Export, Keys, Help, Scan, Clear)"
                 onClick={() => setTopMenuOpen((v) => !v)}
               >
                 <Icon name="more" size={16} />
               </button>
               {topMenuOpen && (
                 <div className={styles.moreMenu} role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`${styles.moreMenuItem} ${styles.mobileOnlyMenuItem}`}
+                    disabled={!sessionMetrics.length && !messages.length}
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      openExport("export");
+                    }}
+                  >
+                    <Icon name="download" size={14} />
+                    <span>
+                      Export
+                      {sessionMetrics.length > 0
+                        ? ` (${sessionMetrics.length})`
+                        : ""}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`${styles.moreMenuItem} ${styles.mobileOnlyMenuItem}`}
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      setApiConfigOpen(true);
+                    }}
+                  >
+                    <Icon name="gear" size={14} />
+                    <span>
+                      API keys
+                      {configuredKeysCount ? ` (${configuredKeysCount})` : ""}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`${styles.moreMenuItem} ${styles.mobileOnlyMenuItem}`}
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      setHelpOpen(true);
+                    }}
+                  >
+                    <Icon name="help" size={14} />
+                    <span>Help</span>
+                  </button>
                   <button
                     type="button"
                     role="menuitem"
@@ -4528,14 +4595,14 @@ export default function Home() {
             <div className={styles.abSessionBar}>
               <span className={styles.badgeA}>A</span>
               <span className={styles.metric}>
-                {shortModel(sourceA.model || runtimeA.defaultModelId)} · Session:{" "}
+                {shortModel(effectiveModelA)} · Session:{" "}
                 {sessionSideTotals.a.total.toLocaleString()} total ·{" "}
                 {sessionSideTotals.a.out.toLocaleString()} out (
                 {sessionSideTotals.a.queries})
               </span>
               <span className={styles.badgeB}>B</span>
               <span className={styles.metric}>
-                {shortModel(sourceB.model || runtimeB.defaultModelId)} · Session:{" "}
+                {shortModel(effectiveModelB)} · Session:{" "}
                 {sessionSideTotals.b.total.toLocaleString()} total ·{" "}
                 {sessionSideTotals.b.out.toLocaleString()} out (
                 {sessionSideTotals.b.queries})
@@ -5101,6 +5168,7 @@ export default function Home() {
                             text={m.content || ""}
                             label="AI Referee Verdict"
                             markdown
+                            frameless
                             streaming={Boolean(m.loading)}
                             placeholder={
                               m.thinkingActive
@@ -5466,6 +5534,7 @@ export default function Home() {
                               text={m.abVerdict.content || ""}
                               label="AI Referee Assessment"
                               markdown
+                              frameless
                               streaming={Boolean(m.abVerdict.loading)}
                               placeholder={
                                 m.abVerdict.thinkingActive

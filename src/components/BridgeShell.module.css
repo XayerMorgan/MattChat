@@ -28,8 +28,8 @@
 .rail {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 0 14px 10px;
+  gap: 8px;
+  padding: 12px 0 16px 12px;
   background: var(--surface-0);
   overflow-y: auto;
 }
@@ -40,7 +40,7 @@
   flex-direction: column;
   justify-content: flex-end;
   min-height: 92px;
-  padding: 14px 16px;
+  padding: 16px 16px;
   border-top-left-radius: var(--r-elbow);
   border-bottom-left-radius: 10px;
   background: linear-gradient(180deg, var(--amber-400), var(--amber-500));
@@ -72,8 +72,8 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 2px;
-  padding-right: 10px;
+  margin-top: 4px;
+  padding-right: 12px;
 }
 
 .stationBtn {
@@ -82,9 +82,9 @@
   align-items: center;
   justify-content: space-between;
   height: 46px;
-  padding: 0 14px;
+  padding: 0 16px;
   border: none;
-  border-radius: 10px 4px 4px 10px;
+  border-radius: 8px;
   color: var(--on-accent);
   font-family: var(--font-display);
   font-size: 15px;
@@ -150,7 +150,7 @@
 .stationDot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: 999px;
   background: var(--on-accent);
   box-shadow: 0 0 8px var(--on-accent);
 }
@@ -163,8 +163,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px;
-  margin-right: 10px;
+  padding: 12px;
+  margin-right: 12px;
   border-radius: 12px;
   background: var(--surface-1);
   border: 1px solid var(--border);
@@ -173,7 +173,7 @@
 .charlieRow {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .charlieImg {
@@ -185,7 +185,7 @@
 .charlieMeta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -198,7 +198,7 @@
 .charlieStatus {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-muted);
@@ -207,7 +207,7 @@
 .statusDot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: 999px;
   background: var(--danger);
   flex-shrink: 0;
 }
@@ -219,7 +219,7 @@
 .classicSwitchBtn {
   width: 100%;
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
@@ -247,7 +247,7 @@
   display: flex;
   align-items: stretch;
   gap: 4px;
-  padding: 10px 16px 0 0;
+  padding: 12px 16px 0 0;
   height: 34px;
   flex-shrink: 0;
 }
@@ -331,7 +331,7 @@
   align-items: center;
   gap: 8px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 12px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--surface-3) 75%, transparent);
   border: 1px solid var(--border-strong);
@@ -359,8 +359,8 @@
 
 .abModelBar {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
   padding: 8px 20px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-1);
@@ -368,10 +368,11 @@
 
 .abModelSlot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
   background: var(--surface-0);
   border: 1px solid var(--border);
   min-width: 0;
@@ -409,11 +410,11 @@
 }
 
 .abSlotSelect {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 140px;
+  min-width: 120px;
   height: 28px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
   color: var(--text);
@@ -425,8 +426,8 @@
   width: 112px;
   flex-shrink: 0;
   height: 28px;
-  padding: 0 6px;
-  border-radius: 6px;
+  padding: 0 8px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface-1);
   color: var(--text-muted);
@@ -444,7 +445,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
   padding: 8px 20px;
   border-bottom: 1px solid var(--border);
@@ -469,7 +470,7 @@
 .debateSelect {
   height: 28px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
   color: var(--text);
@@ -483,7 +484,7 @@
   gap: 4px;
   height: 28px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-1);
   color: var(--text-muted);
@@ -505,11 +506,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .starterChip {
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
@@ -528,7 +529,7 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-radius: 12px;
   background: var(--surface-1);
   border: 1px solid var(--border);
@@ -537,7 +538,7 @@
 .instrument {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 68px;
 }
 
@@ -567,13 +568,13 @@
 .sparkline {
   display: inline-flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: 4px;
   height: 16px;
 }
 
 .sparkBar {
   width: 3px;
-  border-radius: 2px;
+  border-radius: 8px;
   background: var(--surface-4);
 }
 
@@ -624,7 +625,7 @@
   align-self: flex-end;
   max-width: 82%;
   padding: 12px 16px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   font-size: 15px;
@@ -634,13 +635,13 @@
 
 .replyCard {
   padding: 16px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--surface-1);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-2), var(--hl);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .replyMeta {
@@ -680,22 +681,30 @@
 }
 
 /* ── Compare A/B Viewscreens ── */
+.abPairWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .abScreens {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
+  align-items: start;
 }
 
 .screenA,
 .screenB {
+  min-width: 0;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--surface-1);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-2), var(--hl);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .screenA {
@@ -718,8 +727,8 @@
 .raceWrap {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 8px 12px;
   border-radius: 8px;
   background: var(--surface-2);
   font-family: var(--font-mono);
@@ -759,7 +768,7 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 10px 14px;
+  padding: 12px 16px;
   border-radius: 12px;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -774,7 +783,7 @@
 
 .voteBtn {
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: transparent;
@@ -792,7 +801,7 @@
 /* ── Composer Dock (in-flow below chatScroll so it never covers output) ── */
 .dockWrap {
   flex-shrink: 0;
-  padding: 10px 20px 14px;
+  padding: 12px 20px 16px;
   border-top: 1px solid var(--border);
   background: var(--surface-0);
 }
@@ -800,7 +809,7 @@
 .dock {
   max-width: 800px;
   margin: 0 auto;
-  padding: 12px 14px;
+  padding: 12px 16px;
   border-radius: 16px;
   background: var(--surface-3);
   background: color-mix(in oklch, var(--surface-3) 76%, transparent);
@@ -845,9 +854,9 @@
 .dockBtn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 12px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
@@ -863,7 +872,7 @@
 
 .dockSelect {
   height: 32px;
-  padding: 0 10px;
+  padding: 0 12px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
@@ -875,7 +884,7 @@
 
 .dockSeg {
   display: inline-flex;
-  padding: 2px;
+  padding: 4px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface-1);
@@ -886,7 +895,7 @@
   align-items: center;
   gap: 4px;
   height: 26px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: none;
   border-radius: 999px;
   background: transparent;
@@ -906,7 +915,7 @@
   align-items: center;
   gap: 8px;
   height: 40px;
-  padding: 0 18px;
+  padding: 0 20px;
   border-radius: 999px;
   border: none;
   background: linear-gradient(180deg, var(--amber-300), var(--amber-500));
@@ -929,7 +938,7 @@
   align-items: center;
   gap: 8px;
   height: 40px;
-  padding: 0 18px;
+  padding: 0 20px;
   border-radius: 999px;
   border: none;
   background: var(--danger);
@@ -941,8 +950,8 @@
 .keycap {
   font-family: var(--font-mono);
   font-size: 12px;
-  padding: 1px 5px;
-  border-radius: 4px;
+  padding: 4px 4px;
+  border-radius: 8px;
   background: color-mix(in oklch, var(--on-accent) 16%, transparent);
 }
 
@@ -967,7 +976,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-bottom: 14px;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -986,7 +995,7 @@
 .inspInput,
 .inspTextarea {
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-0);
@@ -1019,7 +1028,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 8px 8px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: var(--surface-0);
@@ -1056,9 +1065,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 32px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
@@ -1106,7 +1115,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 10px 12px;
+    padding: 12px 12px;
     background: var(--surface-0);
     border-bottom: 1px solid var(--border);
   }
@@ -1119,7 +1128,7 @@
   }
 
   .mobileBrand {
-    padding: 6px 14px;
+    padding: 8px 16px;
     border-top-left-radius: 22px;
     border-bottom-left-radius: 8px;
     border-top-right-radius: 8px;
@@ -1140,7 +1149,7 @@
   .mobileIconBtn {
     width: 40px;
     height: 40px;
-    border-radius: 10px;
+    border-radius: 8px;
     border: 1px solid var(--border-strong);
     background: var(--surface-2);
     color: var(--text);
@@ -1152,7 +1161,7 @@
   .mobileTabs {
     display: grid;
     grid-template-columns: 1fr 1fr 1fr;
-    gap: 6px;
+    gap: 8px;
   }
 
   .mobileTab {
@@ -1166,12 +1175,8 @@
     color: var(--on-accent);
   }
 
-  .abScreens {
-    grid-template-columns: 1fr;
-  }
-
   .dockWrap {
-    padding: 8px 10px 10px;
+    padding: 8px 12px 12px;
   }
 
   .dockSend,
@@ -1180,7 +1185,7 @@
     height: 44px;
     padding: 0;
     justify-content: center;
-    border-radius: 50%;
+    border-radius: 999px;
   }
 
   .dockSendLabel,
@@ -1213,7 +1218,13 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
+}
+
+@media (max-width: 719px) {
+  .abScreens {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

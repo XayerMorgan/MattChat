@@ -201,7 +201,7 @@
   border-radius: 12px;
   padding: 0.55rem 0.6rem;
   color: var(--text-muted, #939caf);
-  transition: 0.12s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .navItem:hover {

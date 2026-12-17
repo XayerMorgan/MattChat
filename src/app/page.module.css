@@ -5,13 +5,13 @@
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
-  gap: 1rem;
+  gap: 16px;
 }
 
 .bootLogo {
   width: 80px;
   height: 80px;
-  border-radius: 18px;
+  border-radius: 16px;
   object-fit: cover;
   animation: logoPulse 1.8s ease-in-out infinite;
   box-shadow: 0 8px 32px rgba(122, 162, 255, 0.35);
@@ -39,10 +39,10 @@
   border-right: 1px solid var(--border);
   background: rgba(12, 15, 22, 0.92);
   backdrop-filter: blur(14px);
-  padding: 1.15rem 1rem 1.5rem;
+  padding: 16px 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 12px;
   max-height: 100vh;
   position: sticky;
   top: 0;
@@ -53,21 +53,21 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.15rem 0.25rem 0.35rem;
+  gap: 12px;
+  padding: 4px 4px 4px;
 }
 
 .brandLeft h1 {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: 18px;
   letter-spacing: -0.03em;
   font-weight: 700;
 }
 
 .brandLeft p {
-  margin: 0.2rem 0 0;
+  margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 0.78rem;
+  font-size: 12px;
   line-height: 1.4;
 }
 
@@ -75,10 +75,11 @@
 .brandNameBtn {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  min-height: 28px;
+  gap: 8px;
   border: none;
   background: transparent;
-  padding: 0;
+  padding: 4px 0;
   margin: 0;
   color: inherit;
   text-align: left;
@@ -103,7 +104,7 @@
 }
 
 .brandEditHint {
-  font-size: 0.85rem;
+  font-size: 12px;
   opacity: 0.35;
   flex-shrink: 0;
   transition: opacity 0.15s ease;
@@ -119,9 +120,9 @@
   max-width: 14rem;
   border: 1px solid rgba(122, 162, 255, 0.45);
   background: rgba(0, 0, 0, 0.35);
-  border-radius: 10px;
-  padding: 0.28rem 0.5rem;
-  font-size: 1.15rem;
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.03em;
   outline: none;
@@ -130,8 +131,8 @@
 
 /* Fixed product identity under the editable client name */
 .officialBrand {
-  margin-top: 0.45rem;
-  padding: 0.4rem 0.5rem;
+  margin-top: 8px;
+  padding: 4px 8px;
   border-radius: 12px;
   border: 1px solid rgba(122, 162, 255, 0.22);
   background:
@@ -147,7 +148,7 @@
 .officialBrandRow {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -158,8 +159,8 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  font-size: 0.72rem;
-  font-weight: 900;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: -0.04em;
   color: #0b0f18;
   background: linear-gradient(145deg, #9bb8ff 0%, #7a5cff 55%, #c084fc 100%);
@@ -169,7 +170,7 @@
 .officialMarkImg {
   width: 2.1rem;
   height: 2.1rem;
-  border-radius: 9px;
+  border-radius: 8px;
   object-fit: cover;
   border: 1px solid rgba(255, 190, 92, 0.45);
   flex-shrink: 0;
@@ -180,11 +181,11 @@
 .mascotHeroImg {
   width: 96px;
   height: 96px;
-  border-radius: 20px;
+  border-radius: 16px;
   object-fit: cover;
   border: 2px solid rgba(255, 153, 0, 0.65);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-  margin: 0 auto 0.75rem;
+  margin: 0 auto 12px;
   display: block;
 }
 
@@ -195,13 +196,13 @@
 .officialBrandText {
   display: flex;
   flex-direction: column;
-  gap: 0.08rem;
+  gap: 4px;
   min-width: 0;
 }
 
 .officialName {
-  font-size: 0.78rem;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #c8d9ff;
@@ -212,8 +213,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem;
-  font-size: 0.65rem;
+  gap: 4px;
+  font-size: 12px;
   font-family: var(--font-mono);
   color: var(--text-dim);
   line-height: 1.25;
@@ -233,30 +234,30 @@
 }
 
 .brandTagline {
-  margin: 0.35rem 0 0;
+  margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 0.74rem;
+  font-size: 12px;
   line-height: 1.35;
 }
 
 .portPill {
-  font-size: 0.68rem;
+  font-size: 12px;
   font-family: var(--font-mono);
   color: var(--text-dim);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 0.2rem 0.5rem;
+  padding: 4px 8px;
   white-space: nowrap;
 }
 
 .modeToggle {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.3rem;
+  gap: 4px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 0.22rem;
+  padding: 4px;
 }
 
 .modeBtn {
@@ -264,10 +265,10 @@
   background: transparent;
   color: var(--text-muted);
   border-radius: 999px;
-  padding: 0.48rem 0.55rem;
-  font-size: 0.84rem;
-  font-weight: 650;
-  transition: 0.15s ease;
+  padding: 8px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .modeBtnActive {
@@ -280,10 +281,10 @@
   border: 1px solid var(--border);
   background: var(--bg-panel);
   border-radius: var(--radius);
-  padding: 0.85rem;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 8px;
 }
 
 .sectionA {
@@ -298,8 +299,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 0.72rem;
+  gap: 8px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.07em;
   color: var(--text-muted);
@@ -309,14 +310,14 @@
 .statusRow {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
 .badgeA,
 .badgeB {
-  font-size: 0.68rem;
-  padding: 0.14rem 0.42rem;
+  font-size: 12px;
+  padding: 4px 4px;
   border-radius: 999px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -336,14 +337,14 @@
   border: 1px solid var(--border);
   background: var(--bg);
   border-radius: 12px;
-  padding: 0.55rem 0.7rem;
+  padding: 8px 8px;
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 4px;
 }
 
 .sourceModel {
-  font-size: 0.92rem;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: -0.02em;
   font-family: var(--font-mono);
@@ -351,9 +352,9 @@
 }
 
 .sourceHost {
-  font-size: 0.72rem;
+  font-size: 12px;
   color: var(--text-muted);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .linkish {
@@ -365,8 +366,8 @@
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
   cursor: pointer;
   text-decoration: none;
 }
@@ -378,11 +379,11 @@
 .conn {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.7rem;
-  font-weight: 650;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
   border-radius: 999px;
-  padding: 0.18rem 0.5rem;
+  padding: 4px 8px;
   border: 1px solid var(--border);
   color: var(--text-muted);
 }
@@ -390,7 +391,7 @@
 .connDot {
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: 999px;
   background: var(--text-dim);
 }
 
@@ -429,16 +430,16 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.28rem;
+  gap: 4px;
 }
 
 .field label {
-  font-size: 0.7rem;
+  font-size: 12px;
   color: var(--text-muted);
-  font-weight: 650;
+  font-weight: 600;
   display: flex;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 8px;
 }
 
 .field input,
@@ -447,7 +448,7 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 0.52rem 0.68rem;
+  padding: 8px 8px;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
@@ -456,7 +457,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 8px;
 }
 
 .fieldLabelRow label {
@@ -479,12 +480,12 @@
 .modelSelect {
   width: 100%;
   font-family: var(--font-mono);
-  font-size: 0.8rem;
+  font-size: 12px;
 }
 
 .row {
   display: flex;
-  gap: 0.4rem;
+  gap: 4px;
   align-items: stretch;
 }
 
@@ -498,12 +499,12 @@
   border: 1px solid var(--border);
   background: var(--bg);
   border-radius: var(--radius-sm);
-  padding: 0.45rem 0.7rem;
+  padding: 8px 8px;
   color: var(--text-muted);
-  font-size: 0.78rem;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
-  transition: 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .ghostBtn:hover,
@@ -528,9 +529,9 @@
 .urlHint {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
-  margin: 0.25rem 0 0;
-  font-size: 0.68rem;
+  gap: 4px;
+  margin: 4px 0 0;
+  font-size: 12px;
   color: var(--text-dim);
   line-height: 1.35;
 }
@@ -546,19 +547,19 @@
 }
 
 .diagList {
-  margin: 0.15rem 0 0;
-  padding-left: 1rem;
-  font-size: 0.68rem;
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
   color: var(--text-dim);
   line-height: 1.4;
 }
 
 .diagList li {
-  margin: 0.1rem 0;
+  margin: 4px 0;
 }
 
 .hint {
-  font-size: 0.72rem;
+  font-size: 12px;
   color: var(--text-dim);
   line-height: 1.4;
   margin: 0;
@@ -616,14 +617,14 @@
 .topbarMeta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   flex-shrink: 1;
 }
 
 .topbar h2 {
   margin: 0;
-  font-size: 17.5px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.2;
 }
@@ -643,14 +644,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem 0.75rem;
-  margin-top: 0.35rem;
-  padding: 0.35rem 0.55rem;
-  border-radius: 10px;
+  gap: 8px 12px;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: rgba(0, 0, 0, 0.28);
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 12px;
   color: var(--text-muted);
   max-width: 100%;
 }
@@ -663,10 +664,10 @@
 
 .liveTokens strong {
   color: var(--text);
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  font-size: 0.68rem;
+  font-size: 12px;
 }
 
 .liveTokensActive strong {
@@ -676,7 +677,7 @@
 .livePulse {
   width: 0.5rem;
   height: 0.5rem;
-  border-radius: 50%;
+  border-radius: 999px;
   background: #34d399;
   box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.5);
   animation: livePulse 1.2s ease-out infinite;
@@ -703,7 +704,7 @@
 
 .liveTps {
   color: #34d399;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .liveTokensActive .liveTps {
@@ -712,14 +713,14 @@
 
 .liveEst {
   opacity: 0.65;
-  font-size: 0.65rem;
+  font-size: 12px;
 }
 
 .sessionTokens {
   margin-left: auto;
   color: var(--text-dim);
   border-left: 1px solid var(--border);
-  padding-left: 0.65rem;
+  padding-left: 8px;
 }
 
 .liveTokensActive .sessionTokens {
@@ -730,38 +731,49 @@
 .topActions {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;
   max-width: 100%;
 }
 
+.desktopTopActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mobileOnlyMenuItem {
+  display: none;
+}
+
 .mainModeBar {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .mainModeGroup {
   display: inline-flex;
   align-items: center;
-  padding: 0.2rem;
+  padding: 4px;
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--bg-panel);
-  gap: 0.2rem;
+  gap: 4px;
 }
 
 .mainModeBtn {
   border: none;
   background: transparent;
   color: var(--text-muted);
-  border-radius: 9px;
-  padding: 0.36rem 0.72rem;
+  border-radius: 8px;
+  padding: 4px 12px;
   min-height: 32px;
-  font-size: 0.78rem;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 600;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -781,10 +793,10 @@
   background: rgba(255, 153, 0, 0.1);
   color: #ffcc99;
   border-radius: 999px;
-  padding: 0.36rem 0.85rem;
+  padding: 4px 12px;
   min-height: 32px;
-  font-size: 0.74rem;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -801,16 +813,16 @@
   border: 1px solid var(--border);
   background: var(--bg-panel);
   color: var(--text-muted);
-  border-radius: 10px;
-  padding: 0.36rem 0.7rem;
+  border-radius: 8px;
+  padding: 4px 8px;
   min-height: 32px;
-  font-size: 0.76rem;
+  font-size: 12px;
   font-weight: 600;
 }
 
 /* Model selection bar sitting directly above the chat window */
 .modelWindowBar {
-  padding: 0.6rem 1.25rem;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--border);
   background: rgba(13, 17, 26, 0.85);
 }
@@ -818,23 +830,23 @@
 .modelWindowSingle {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 0.65rem;
+  gap: 8px;
 }
 
 .modelWindowGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: 12px;
 }
 
 .windowModelCard {
   border: 1px solid var(--border);
   background: var(--bg-panel);
   border-radius: 12px;
-  padding: 0.5rem 0.65rem;
+  padding: 8px 8px;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -849,7 +861,7 @@
 .windowModelHead {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -857,8 +869,8 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 0.25rem 0.45rem;
-  font-size: 0.75rem;
+  padding: 4px 8px;
+  font-size: 12px;
   font-weight: 600;
   min-width: 0;
   max-width: 170px;
@@ -867,7 +879,7 @@
 .windowModelRow {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 4px;
   min-width: 0;
   flex-wrap: wrap;
 }
@@ -878,8 +890,8 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 0.32rem 0.5rem;
-  font-size: 0.78rem;
+  padding: 4px 8px;
+  font-size: 12px;
   font-family: var(--font-mono);
 }
 
@@ -889,8 +901,8 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 0.32rem 0.45rem;
-  font-size: 0.75rem;
+  padding: 4px 8px;
+  font-size: 12px;
 }
 
 /* Autopilot control strip */
@@ -899,8 +911,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.55rem 0.9rem;
-  padding: 0.5rem 1.25rem;
+  gap: 8px 12px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--border);
   background: rgba(20, 26, 40, 0.75);
 }
@@ -908,15 +920,15 @@
 .autopilotControls {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .autopilotField {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.75rem;
+  gap: 4px;
+  font-size: 12px;
   color: var(--text-muted);
   font-weight: 600;
 }
@@ -925,14 +937,14 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 0.25rem 0.45rem;
-  font-size: 0.75rem;
+  padding: 4px 8px;
+  font-size: 12px;
 }
 
 .autopilotStatusPill {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
-  padding: 0.22rem 0.55rem;
+  font-size: 12px;
+  padding: 4px 8px;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
@@ -942,7 +954,7 @@
 .autopilotActions {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -950,26 +962,26 @@
   border: 1px solid rgba(248, 113, 113, 0.5);
   background: var(--danger-soft);
   color: var(--danger);
-  border-radius: 10px;
-  padding: 0.35rem 0.75rem;
-  font-size: 0.76rem;
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 12px;
   font-weight: 700;
 }
 
 .autopilotStarters {
-  margin: 0.85rem auto 0;
+  margin: 12px auto 0;
   max-width: 460px;
   text-align: left;
   border: 1px solid var(--border);
   background: var(--bg-panel);
   border-radius: 12px;
-  padding: 0.7rem 0.8rem;
+  padding: 8px 12px;
 }
 
 .starterChips {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 4px;
 }
 
 .starterChip {
@@ -977,9 +989,9 @@
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text-muted);
-  border-radius: 10px;
-  padding: 0.45rem 0.65rem;
-  font-size: 0.78rem;
+  border-radius: 8px;
+  padding: 8px 8px;
+  font-size: 12px;
   line-height: 1.35;
 }
 
@@ -991,11 +1003,11 @@
 .autopilotTurn {
   border: 1px solid var(--border);
   background: var(--bg-panel);
-  border-radius: 14px;
-  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  padding: 12px 12px;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 8px;
 }
 
 .autopilotTurnA {
@@ -1013,27 +1025,27 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.45rem;
+  gap: 8px;
 }
 
 .lcarsStandbyBadge {
   display: inline-block;
-  margin-bottom: 0.6rem;
-  padding: 0.28rem 0.9rem;
+  margin-bottom: 8px;
+  padding: 4px 12px;
   border-radius: 999px;
   background: #ff9900;
   color: #000000;
-  font-size: 0.72rem;
-  font-weight: 900;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
 .advancedDetails {
   border: 1px solid rgba(204, 153, 204, 0.4);
-  border-radius: 14px;
+  border-radius: 12px;
   background: #09090e;
-  padding: 0.5rem 0.65rem;
+  padding: 8px 8px;
 }
 
 .advancedSummary {
@@ -1050,16 +1062,16 @@
 }
 
 .advancedBody {
-  margin-top: 0.65rem;
+  margin-top: 8px;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 12px;
 }
 
 .messagesDebate {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.85rem;
+  gap: 12px;
   align-content: start;
 }
 
@@ -1076,10 +1088,10 @@
   border: 1px solid rgba(255, 190, 92, 0.65);
   background: linear-gradient(135deg, rgba(255, 153, 0, 0.22), rgba(255, 204, 102, 0.14));
   color: #ffd180;
-  border-radius: 10px;
-  padding: 0.36rem 0.8rem;
-  font-size: 0.78rem;
-  font-weight: 800;
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.03em;
   cursor: pointer;
 }
@@ -1099,8 +1111,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.55rem;
-  padding-top: 0.45rem;
+  gap: 8px;
+  padding-top: 8px;
   border-top: 1px dashed rgba(255, 153, 0, 0.25);
 }
 
@@ -1113,8 +1125,8 @@
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 0.28rem 0.55rem;
-  font-size: 0.76rem;
+  padding: 4px 8px;
+  font-size: 12px;
   min-width: 140px;
   flex: 1;
 }
@@ -1123,67 +1135,67 @@
   border: 1px solid rgba(255, 190, 92, 0.55);
   border-left: 4px solid #ff9900;
   background: linear-gradient(180deg, rgba(255, 153, 0, 0.08), var(--bg-panel));
-  border-radius: 14px;
-  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 8px;
 }
 
 .refereeBadge {
   display: inline-flex;
   align-items: center;
-  padding: 0.14rem 0.52rem;
+  padding: 4px 8px;
   border-radius: 999px;
   background: #ff9900;
   color: #000000;
-  font-size: 0.68rem;
-  font-weight: 900;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.08em;
 }
 
 .refereeTieBadge {
   display: inline-flex;
   align-items: center;
-  padding: 0.14rem 0.55rem;
+  padding: 4px 8px;
   border-radius: 999px;
   background: rgba(204, 153, 204, 0.24);
   border: 1px solid rgba(204, 153, 204, 0.5);
   color: #ffccff;
-  font-size: 0.7rem;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .refereeCriteriaNote {
-  font-size: 0.76rem;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
 .refereeSourceDetails {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(0, 0, 0, 0.25);
-  padding: 0.4rem 0.65rem;
+  padding: 4px 8px;
 }
 
 .refereeSourceSummary {
   cursor: pointer;
-  font-size: 0.75rem;
+  font-size: 12px;
   font-weight: 700;
   color: #ffcc99;
 }
 
 .refereeSourceActions {
-  margin-top: 0.45rem;
+  margin-top: 8px;
   display: flex;
   justify-content: flex-end;
 }
 
 .refereeSourcePre {
-  margin: 0.45rem 0 0;
+  margin: 8px 0 0;
   max-height: 260px;
   overflow: auto;
-  font-size: 0.72rem;
+  font-size: 12px;
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1194,20 +1206,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem 0.65rem;
-  font-size: 0.76rem;
+  gap: 8px 8px;
+  font-size: 12px;
 }
 
 .abTokenStrip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem 0.7rem;
-  padding: 0.35rem 0.6rem;
-  border-radius: 9px;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: rgba(0, 0, 0, 0.28);
-  font-size: 0.73rem;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
@@ -1222,12 +1234,12 @@
 }
 
 .abVoteLabel {
-  font-size: 0.72rem;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  margin-right: 0.2rem;
+  margin-right: 4px;
 }
 
 .abAssessmentBar {
@@ -1235,8 +1247,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem;
-  padding: 0.65rem 0.85rem;
+  gap: 8px;
+  padding: 8px 12px;
   border: 1px solid rgba(255, 190, 92, 0.35);
   border-radius: 12px;
   background: rgba(255, 153, 0, 0.05);
@@ -1245,13 +1257,17 @@
 .abSpeedBasis {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  flex: 1 1 320px;
+  gap: 4px;
+  flex: 1 1 280px;
+}
+
+.refereeVerdict .abSpeedBasis {
+  flex: 0 0 auto;
 }
 
 .abSpeedBasisTitle {
-  font-size: 0.68rem;
-  font-weight: 900;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.08em;
   color: #ffcc99;
 }
@@ -1259,8 +1275,8 @@
 .abSpeedBasisItems {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem 0.9rem;
-  font-size: 0.76rem;
+  gap: 4px 12px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
@@ -1271,7 +1287,7 @@
 .abReportActions {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -1288,9 +1304,9 @@
 .autopilotTurnWho {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 8px;
   flex-wrap: wrap;
-  font-size: 0.82rem;
+  font-size: 12px;
 }
 
 .sendBtnStop {
@@ -1300,26 +1316,27 @@
 
 .chatArea {
   flex: 1;
-  padding: 1.25rem;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 16px;
   overflow: auto;
 }
 
 .messages {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 12px;
   flex: 1;
 }
 
 .bubble {
   max-width: min(820px, 100%);
   border-radius: 16px;
-  padding: 0.9rem 1rem;
+  padding: 16px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
+  font-size: 15px;
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1343,7 +1360,7 @@
 .abBlock {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 12px;
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
@@ -1352,7 +1369,7 @@
 .abGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 0.9rem;
+  gap: 12px;
   align-items: stretch;
   width: 100%;
   max-width: 100%;
@@ -1387,40 +1404,40 @@
 .abHeader {
   display: flex;
   justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.75rem 0.9rem;
+  gap: 8px;
+  padding: 12px 12px;
   border-bottom: 1px solid var(--border);
   background: rgba(0, 0, 0, 0.18);
   flex-shrink: 0;
 }
 
 .abHeader strong {
-  font-size: 0.88rem;
+  font-size: 13px;
   display: block;
 }
 
 .metrics {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
-  font-size: 0.7rem;
+  gap: 4px;
+  font-size: 12px;
   color: var(--text-muted);
   font-family: var(--font-mono);
-  margin-top: 0.25rem;
+  margin-top: 4px;
 }
 
 .metric {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 0.12rem 0.42rem;
+  padding: 4px 4px;
 }
 
 .abBody {
-  padding: 0.55rem 0.75rem 0.25rem;
+  padding: 8px 12px 4px;
   flex-shrink: 0;
   line-height: 1.55;
-  font-size: 0.94rem;
+  font-size: 15px;
   min-width: 0;
   max-height: 160px;
   overflow: auto;
@@ -1434,7 +1451,7 @@
 
 .abBodyError {
   color: var(--danger);
-  padding: 0.5rem 0.15rem;
+  padding: 8px 4px;
 }
 
 /* THE output lives here — one CopyBox per column, fills remaining height */
@@ -1442,7 +1459,7 @@
   flex: 1 1 auto;
   min-height: 160px;
   min-width: 0;
-  padding: 0.35rem 0.65rem 0.55rem;
+  padding: 4px 8px 8px;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -1460,10 +1477,10 @@
 
 .abFooter {
   display: flex;
-  gap: 0.4rem;
+  gap: 4px;
   flex-wrap: wrap;
   flex-shrink: 0;
-  padding: 0.55rem 0.75rem 0.7rem;
+  padding: 8px 12px 8px;
   border-top: 1px solid var(--border);
   background: rgba(0, 0, 0, 0.12);
 }
@@ -1472,8 +1489,8 @@
   border: 1px solid var(--border);
   background: var(--bg);
   border-radius: var(--radius-sm);
-  padding: 0.4rem 0.65rem;
-  font-size: 0.76rem;
+  padding: 4px 8px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-muted);
 }
@@ -1497,7 +1514,7 @@
 
 .composer {
   border-top: 1px solid var(--border);
-  padding: 0.95rem 1.25rem 1.2rem;
+  padding: 12px 16px 16px;
   background: rgba(9, 11, 16, 0.92);
   backdrop-filter: blur(12px);
   position: sticky;
@@ -1507,7 +1524,7 @@
 .composerInner {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 0.65rem;
+  gap: 8px;
   align-items: end;
   max-width: 1100px;
 }
@@ -1515,19 +1532,19 @@
 .composerMain {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 8px;
   min-width: 0;
 }
 
 .composerTools {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .attachHint {
-  font-size: 0.7rem;
+  font-size: 12px;
   color: var(--text-dim);
 }
 
@@ -1562,21 +1579,21 @@
 .attachList {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-bottom: 0.55rem;
+  gap: 4px;
+  margin-bottom: 8px;
   max-width: 1100px;
 }
 
 .attachChip {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 4px;
   max-width: 100%;
   border: 1px solid var(--border);
   background: var(--bg-panel);
   border-radius: 999px;
-  padding: 0.28rem 0.35rem 0.28rem 0.65rem;
-  font-size: 0.75rem;
+  padding: 4px 4px 4px 8px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
@@ -1587,16 +1604,16 @@
 
 .attachMeta {
   opacity: 0.75;
-  font-size: 0.68rem;
+  font-size: 12px;
 }
 
 .attachRemove {
   border: none;
   background: transparent;
   color: inherit;
-  font-size: 1rem;
+  font-size: 14px;
   line-height: 1;
-  padding: 0.1rem 0.4rem;
+  padding: 4px 4px;
   cursor: pointer;
   border-radius: 999px;
 }
@@ -1606,29 +1623,29 @@
 }
 
 .timingNote {
-  margin-top: 0.2rem;
-  font-size: 0.68rem;
+  margin-top: 4px;
+  font-size: 12px;
   color: var(--text-dim);
   font-style: italic;
 }
 
 .modalityBox {
-  margin: 1rem auto 0;
+  margin: 16px auto 0;
   max-width: 420px;
   text-align: left;
   border: 1px solid var(--border);
   background: var(--bg-panel);
   border-radius: 12px;
-  padding: 0.7rem 0.8rem;
+  padding: 8px 12px;
 }
 
 .modalityTitle {
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--text-muted);
-  margin-bottom: 0.35rem;
+  margin-bottom: 4px;
 }
 
 .composer textarea {
@@ -1638,8 +1655,8 @@
   resize: vertical;
   background: var(--bg-panel);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 0.8rem 0.95rem;
+  border-radius: 12px;
+  padding: 12px 12px;
   outline: none;
 }
 
@@ -1685,29 +1702,29 @@
   text-align: center;
   color: var(--text-muted);
   max-width: 480px;
-  padding: 1.1rem 1rem;
+  padding: 16px 16px;
 }
 
 .empty h3 {
-  margin: 0 0 0.4rem;
+  margin: 0 0 4px;
   color: var(--text);
-  font-size: 1.15rem;
+  font-size: 15px;
   letter-spacing: -0.02em;
 }
 
 .empty p {
   margin: 0;
   line-height: 1.55;
-  font-size: 0.9rem;
+  font-size: 13px;
 }
 
 .emptySteps {
   text-align: left;
-  margin: 1rem auto 0;
+  margin: 16px auto 0;
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 0.45rem;
+  gap: 8px;
   max-width: 340px;
 }
 
@@ -1715,8 +1732,8 @@
   border: 1px solid var(--border);
   background: var(--bg-panel);
   border-radius: 12px;
-  padding: 0.55rem 0.7rem;
-  font-size: 0.82rem;
+  padding: 8px 8px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
@@ -1727,16 +1744,16 @@
 .history {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 4px;
   max-height: 160px;
   overflow: auto;
 }
 
 .historyItem {
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 0.42rem 0.55rem;
-  font-size: 0.74rem;
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
   color: var(--text-muted);
   background: var(--bg);
 }
@@ -1755,7 +1772,8 @@
     align-items: center;
   }
 
-  .sidebar {
+  .sidebar,
+  .lcarsShell .sidebar {
     display: none;
     position: relative;
     max-height: none;
@@ -1763,18 +1781,29 @@
     border-bottom: 1px solid var(--border);
   }
 
-  .sidebarOpen {
+  .sidebarOpen,
+  .lcarsShell .sidebarOpen {
     display: flex;
   }
 }
 
 /* Only stack A/B on very narrow phones — keep side-by-side otherwise */
 @media (max-width: 640px) {
-  .topbar,
+  .topbar {
+    position: relative;
+    top: auto;
+    padding: 8px 12px;
+  }
+
   .modelWindowBar,
   .autopilotBar {
-    padding-left: 0.75rem;
-    padding-right: 0.75rem;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .chatArea {
+    overflow: visible;
+    padding: 12px 12px 16px;
   }
 
   .abGrid,
@@ -1798,8 +1827,42 @@
 }
 
 @media (max-width: 480px) {
+  .topbar {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .topbarMeta {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .topbarSpacer,
+  .sessionTokens {
+    display: none;
+  }
+
+  .desktopTopActions {
+    display: none;
+  }
+
+  .mobileOnlyMenuItem {
+    display: flex;
+  }
+
+  .mainModeBar {
+    order: 3;
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+
+  .topActions {
+    order: 2;
+    flex-shrink: 0;
+  }
+
   .composer {
-    padding: 0.65rem 0.75rem;
+    padding: 12px;
   }
 
   .composerInner {
@@ -1821,7 +1884,11 @@
 }
 
 .lcarsShell .sidebar {
-  position: relative;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: 100vh;
+  overflow-y: auto;
   background: var(--bg-elevated);
   border-right: 1px solid var(--border);
 }
@@ -1897,7 +1964,7 @@
 .lcarsShell .modalityBox,
 .lcarsShell .autopilotStarters {
   background: var(--bg-elevated);
-  border-radius: 14px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   box-shadow: var(--shadow-2), var(--hl);
 }
@@ -1948,7 +2015,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--bg-panel);
@@ -2030,7 +2097,7 @@
 .liveSummaryLine {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: var(--text);
 }
 
@@ -2051,7 +2118,7 @@
   z-index: 40;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .moreMenuItem {
@@ -2060,7 +2127,7 @@
   gap: 8px;
   width: 100%;
   min-height: 34px;
-  padding: 6px 12px;
+  padding: 8px 12px;
   border: none;
   border-radius: 8px;
   background: transparent;
@@ -2088,7 +2155,7 @@
   width: 1px;
   height: 1px;
   padding: 0;
-  margin: -1px;
+  margin: -4px;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
