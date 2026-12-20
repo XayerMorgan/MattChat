@@ -19,6 +19,7 @@ const antonio = Antonio({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.MATTCHAT_PUBLIC_URL || "http://localhost:3000"),
   title: "MattChat",
   description:
     "MattChat — chat frontend for LM Studio and commercial APIs with side-by-side source A/B testing.",

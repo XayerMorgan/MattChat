@@ -254,10 +254,6 @@ export function listKeySlotsPublic(): KeySlotPublic[] {
     const { apiKey, baseUrl, source } = resolveApiKey(meta.id);
     const store = readKeyStore();
     const entry = store.keys[meta.id] || {};
-    const hasRealKey =
-      source === "env" ||
-      source === "file" ||
-      (source === "default" && meta.id === "lmstudio");
 
     return {
       id: meta.id,
@@ -296,7 +292,6 @@ export type UpsertKeyInput = {
 };
 
 export function upsertKey(input: UpsertKeyInput): KeySlotPublic {
-  const meta = getSlotMeta(input.id);
   const store = readKeyStore();
   const prev = store.keys[input.id] || {};
   const next: StoredKeyEntry = { ...prev };

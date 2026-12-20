@@ -25,7 +25,6 @@ import {
 } from "@/lib/personalities";
 import {
   MAX_MEDIA_BYTES,
-  MODALITY_SUPPORT,
   audioFormatFromFile,
   buildAttachmentContext,
   classifyFile,
