@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CopyBox } from "@/components/CopyBox";
 import { ErrorCard } from "@/components/ErrorCard";
 import { Icon } from "@/components/Icon";
@@ -18,6 +18,7 @@ import {
   fmtBenchMs,
   fmtBenchTok,
   fmtBenchTps,
+  parseBenchJudgeSummary,
   type BenchRun,
   type BenchSlot,
 } from "@/lib/multiBench";
@@ -51,6 +52,7 @@ type Props = {
   activeSlotIndex: number;
   judgeRunning: boolean;
   onRunJudge: (runId: string) => void;
+  onRetrySlot: (runId: string, slotIndex: number) => void;
   onExportRun: (runId: string) => void;
   onClearRuns: () => void;
   onPickStarter: (prompt: string) => void;
@@ -87,6 +89,7 @@ export function MultiBenchPanel(props: Props) {
     activeSlotIndex,
     judgeRunning,
     onRunJudge,
+    onRetrySlot,
     onExportRun,
     onClearRuns,
     onPickStarter,
@@ -96,6 +99,19 @@ export function MultiBenchPanel(props: Props) {
   const [setupOpen, setSetupOpen] = useState(true);
   const [viewMode, setViewMode] = useState<"grid" | "stack" | "tabs">("grid");
   const [activeTabByRun, setActiveTabByRun] = useState<Record<string, number>>({});
+  const [stepElapsedMs, setStepElapsedMs] = useState(0);
+
+  useEffect(() => {
+    if (!running && !judgeRunning) return;
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      setStepElapsedMs(Date.now() - started);
+    }, 250);
+    return () => {
+      window.clearInterval(id);
+      setStepElapsedMs(0);
+    };
+  }, [running, judgeRunning, activeSlotIndex]);
 
   const loadedLmIds = lmStudioModels.filter((m) => m.loaded).map((m) => m.id);
 
@@ -473,9 +489,14 @@ export function MultiBenchPanel(props: Props) {
           <div className={styles.progressTop}>
             <span className={styles.progressTitle}>
               <span className={styles.pulseDot} />
-              {judgeRunning
-                ? `Quality Judge evaluating ${latestRun.results.filter((r) => r.status === "done").length} responses (${displayModelName(judgeSource.model) || judgeSource.provider})…`
-                : `Serial Step ${Math.min(activeSlotIndex + 1, latestRun.results.length)} of ${latestRun.results.length} · Running ${displayModelName(latestRun.results[activeSlotIndex]?.model || "") || "model"}…`}
+              <span>
+                {judgeRunning
+                  ? `Quality Judge evaluating ${latestRun.results.filter((r) => r.status === "done").length} responses (${displayModelName(judgeSource.model) || judgeSource.provider})…`
+                  : `Serial Step ${Math.min(activeSlotIndex + 1, latestRun.results.length)} of ${latestRun.results.length} · Running ${displayModelName(latestRun.results[activeSlotIndex]?.model || "") || "model"}…`}
+              </span>
+              <span className={styles.elapsedPill}>
+                {fmtBenchMs(stepElapsedMs)}
+              </span>
             </span>
             <button type="button" className={styles.smallBtn} onClick={onStop}>
               <Icon name="stop" size={12} />
@@ -721,7 +742,12 @@ export function MultiBenchPanel(props: Props) {
             </div>
 
             {/* AI Quality Judge Assessment (prominent right under telemetry matrix!) */}
-            {run.judge && (
+            {run.judge && (() => {
+              const judgeSummary =
+                run.judge.status === "done"
+                  ? parseBenchJudgeSummary(run.judge.content)
+                  : null;
+              return (
               <section className={styles.judgeCard} aria-label="AI Quality Judge Assessment">
                 <div className={styles.judgeHead}>
                   <div className={styles.judgeTitleGroup}>
@@ -740,6 +766,25 @@ export function MultiBenchPanel(props: Props) {
                     </span>
                   )}
                 </div>
+
+                {judgeSummary && (
+                  <div className={styles.judgeScoreBanner} aria-label="Judge Scorecard Summary">
+                    <span className={styles.judgeWinnerPill}>
+                      <Icon name="sparkles" size={12} />
+                      <span>
+                        Top Ranked: {judgeSummary.topModel} ({judgeSummary.topScore}/{judgeSummary.maxScore})
+                      </span>
+                    </span>
+                    {judgeSummary.rows.map((row) => (
+                      <span key={row.model} className={styles.judgeScoreChip}>
+                        <span>{row.model}</span>
+                        <strong>
+                          {row.overall}/{row.maxScore}
+                        </strong>
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {run.judge.error ? (
                   <ErrorCard
@@ -772,7 +817,8 @@ export function MultiBenchPanel(props: Props) {
                 )}
                 <TimingStrip timing={run.judge.timing} />
               </section>
-            )}
+              );
+            })()}
 
             {/* Response Comparison View Switcher */}
             <div className={styles.viewBar}>
@@ -874,13 +920,26 @@ export function MultiBenchPanel(props: Props) {
                       Waiting in serial queue (runs after #{r.order - 1})…
                     </div>
                   ) : r.status === "skipped" ? (
-                    <div className={styles.queuedNote}>Skipped (run stopped early).</div>
+                    <div className={styles.queuedNote}>
+                      <div>Skipped (run stopped early).</div>
+                      <button
+                        type="button"
+                        className={styles.smallBtn}
+                        style={{ marginTop: 8 }}
+                        disabled={running || judgeRunning}
+                        onClick={() => onRetrySlot(run.id, r.order - 1)}
+                      >
+                        <Icon name="retry" size={12} />
+                        <span>Run this model</span>
+                      </button>
+                    </div>
                   ) : r.error ? (
                     <ErrorCard
                       model={displayModelName(r.model) || r.model}
                       error={r.error}
                       durationMs={r.latencyMs}
-                      disabled={running}
+                      onRetry={() => onRetrySlot(run.id, r.order - 1)}
+                      disabled={running || judgeRunning}
                     />
                   ) : (
                     <>

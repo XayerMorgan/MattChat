@@ -376,3 +376,297 @@ export function buildBenchJudgeMessages(
     { role: "user", content: user },
   ];
 }
+
+export const BENCH_STORAGE_KEY = "mattchat-bench-v1";
+export const MAX_PERSISTED_BENCH_RUNS = 8;
+const MAX_PERSISTED_TEXT_CHARS = 32_000;
+
+export type PersistedBenchState = {
+  slots: BenchSlot[];
+  judgeSource?: {
+    provider: ProviderId;
+    model: string;
+    baseUrl?: string;
+  };
+  judgeCriteria: string;
+  autoJudge: boolean;
+  runs: BenchRun[];
+};
+
+const VALID_PROVIDERS = new Set<string>([
+  "lmstudio",
+  "xai",
+  "openai",
+  "gemini",
+  "custom",
+]);
+
+function isValidProvider(v: unknown): v is ProviderId {
+  return typeof v === "string" && VALID_PROVIDERS.has(v);
+}
+
+function clampText(s: unknown, max = MAX_PERSISTED_TEXT_CHARS): string {
+  if (typeof s !== "string") return "";
+  if (s.length <= max) return s;
+  return `${s.slice(0, max)}\n…[truncated in local history]`;
+}
+
+/**
+ * Safely serialize Multi-Model queue + runs for localStorage (capped to avoid QuotaExceededError).
+ */
+export function serializeBenchState(state: PersistedBenchState): string {
+  const safeRuns: BenchRun[] = state.runs
+    .slice(-MAX_PERSISTED_BENCH_RUNS)
+    .map((run) => ({
+      ...run,
+      prompt: clampText(run.prompt, 8000),
+      results: run.results.map((r) => ({
+        ...r,
+        text: clampText(r.text),
+        thinking: clampText(r.thinking, 16_000),
+        thinkingActive: false,
+      })),
+      judge: run.judge
+        ? {
+            ...run.judge,
+            content: clampText(run.judge.content),
+            thinking: clampText(run.judge.thinking, 12_000),
+            thinkingActive: false,
+          }
+        : undefined,
+    }));
+
+  return JSON.stringify({
+    slots: state.slots.slice(0, 6),
+    judgeSource: state.judgeSource,
+    judgeCriteria: clampText(state.judgeCriteria, 1000),
+    autoJudge: Boolean(state.autoJudge),
+    runs: safeRuns,
+  });
+}
+
+/**
+ * Safely parse persisted Multi-Model state from localStorage.
+ * Recovers gracefully from corrupt JSON, invalid providers, or mid-run page reloads.
+ */
+export function deserializeBenchState(
+  raw: string | null | undefined
+): PersistedBenchState | null {
+  if (!raw || typeof raw !== "string") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const obj = parsed as Record<string, unknown>;
+
+  const rawSlots = Array.isArray(obj.slots) ? obj.slots : [];
+  const slots: BenchSlot[] = rawSlots
+    .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+    .slice(0, 6)
+    .map((s, idx) => ({
+      id: typeof s.id === "string" && s.id ? s.id : `bench-${idx + 1}`,
+      provider: isValidProvider(s.provider) ? s.provider : "lmstudio",
+      model: typeof s.model === "string" ? s.model : "",
+      baseUrl: typeof s.baseUrl === "string" ? s.baseUrl : "",
+    }));
+
+  const rawJudge =
+    obj.judgeSource && typeof obj.judgeSource === "object"
+      ? (obj.judgeSource as Record<string, unknown>)
+      : null;
+  const judgeSource = rawJudge
+    ? {
+        provider: isValidProvider(rawJudge.provider)
+          ? rawJudge.provider
+          : ("lmstudio" as ProviderId),
+        model: typeof rawJudge.model === "string" ? rawJudge.model : "",
+        baseUrl: typeof rawJudge.baseUrl === "string" ? rawJudge.baseUrl : "",
+      }
+    : undefined;
+
+  const rawRuns = Array.isArray(obj.runs) ? obj.runs : [];
+  const runs: BenchRun[] = rawRuns
+    .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === "object"))
+    .slice(-MAX_PERSISTED_BENCH_RUNS)
+    .map((r, rIdx) => {
+      const rawResults = Array.isArray(r.results) ? r.results : [];
+      const results: BenchSlotResult[] = rawResults
+        .filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === "object")
+        )
+        .map((item, idx) => {
+          const rawStatus = String(item.status || "error");
+          const wasRunning = rawStatus === "running" || rawStatus === "queued";
+          const status: BenchSlotStatus = wasRunning
+            ? "error"
+            : rawStatus === "done" || rawStatus === "skipped" || rawStatus === "error"
+              ? rawStatus
+              : "error";
+          const text = typeof item.text === "string" ? item.text : "";
+          const thinking = typeof item.thinking === "string" ? item.thinking : "";
+          return {
+            slotId:
+              typeof item.slotId === "string" && item.slotId
+                ? item.slotId
+                : `slot-${idx + 1}`,
+            order: typeof item.order === "number" ? item.order : idx + 1,
+            provider: isValidProvider(item.provider) ? item.provider : "lmstudio",
+            model: typeof item.model === "string" ? item.model : "",
+            label: typeof item.label === "string" ? item.label : "",
+            status,
+            text,
+            thinking,
+            thinkingActive: false,
+            error: wasRunning
+              ? "Interrupted by page reload — click Retry to re-run this model."
+              : typeof item.error === "string"
+                ? item.error
+                : undefined,
+            latencyMs: typeof item.latencyMs === "number" ? item.latencyMs : undefined,
+            ttftMs: typeof item.ttftMs === "number" ? item.ttftMs : null,
+            answerTtftMs:
+              typeof item.answerTtftMs === "number" ? item.answerTtftMs : null,
+            outTokens: typeof item.outTokens === "number" ? item.outTokens : null,
+            thinkingTokens:
+              typeof item.thinkingTokens === "number" ? item.thinkingTokens : null,
+            promptTokens:
+              typeof item.promptTokens === "number" ? item.promptTokens : null,
+            totalTokens: typeof item.totalTokens === "number" ? item.totalTokens : null,
+            tokensPerSec:
+              typeof item.tokensPerSec === "number" ? item.tokensPerSec : null,
+            exactUsage: Boolean(item.exactUsage),
+            wordCount:
+              typeof item.wordCount === "number" ? item.wordCount : countWords(text),
+            charCount:
+              typeof item.charCount === "number" ? item.charCount : text.length,
+            timing:
+              item.timing && typeof item.timing === "object"
+                ? (item.timing as TimingStamp)
+                : undefined,
+          };
+        });
+
+      const rawJ =
+        r.judge && typeof r.judge === "object"
+          ? (r.judge as Record<string, unknown>)
+          : null;
+      const judge: BenchJudgeState | undefined = rawJ
+        ? {
+            provider: isValidProvider(rawJ.provider) ? rawJ.provider : "lmstudio",
+            model: typeof rawJ.model === "string" ? rawJ.model : "",
+            label: typeof rawJ.label === "string" ? rawJ.label : "",
+            criteria: typeof rawJ.criteria === "string" ? rawJ.criteria : undefined,
+            status:
+              rawJ.status === "done"
+                ? "done"
+                : rawJ.status === "running"
+                  ? "error"
+                  : rawJ.status === "error"
+                    ? "error"
+                    : "idle",
+            content: typeof rawJ.content === "string" ? rawJ.content : "",
+            thinking: typeof rawJ.thinking === "string" ? rawJ.thinking : "",
+            thinkingActive: false,
+            error:
+              rawJ.status === "running"
+                ? "Judge interrupted by reload — click Re-run Quality Judge."
+                : typeof rawJ.error === "string"
+                  ? rawJ.error
+                  : undefined,
+            timing:
+              rawJ.timing && typeof rawJ.timing === "object"
+                ? (rawJ.timing as TimingStamp)
+                : undefined,
+          }
+        : undefined;
+
+      return {
+        id: typeof r.id === "string" && r.id ? r.id : `bench-restored-${rIdx}`,
+        prompt: typeof r.prompt === "string" ? r.prompt : "",
+        startedIso:
+          typeof r.startedIso === "string" ? r.startedIso : new Date().toISOString(),
+        finishedIso: typeof r.finishedIso === "string" ? r.finishedIso : undefined,
+        fastMode: Boolean(r.fastMode),
+        results,
+        judge,
+      };
+    });
+
+  return {
+    slots,
+    judgeSource,
+    judgeCriteria: typeof obj.judgeCriteria === "string" ? obj.judgeCriteria : "",
+    autoJudge: typeof obj.autoJudge === "boolean" ? obj.autoJudge : true,
+    runs,
+  };
+}
+
+export type ParsedJudgeScoreRow = {
+  model: string;
+  overall: number;
+  maxScore: number;
+};
+
+export type ParsedJudgeSummary = {
+  topModel: string;
+  topScore: number;
+  maxScore: number;
+  rows: ParsedJudgeScoreRow[];
+};
+
+/**
+ * Extract model overall scores (e.g. `34/40` or `34.5`) from the Judge's Markdown scorecard table.
+ */
+export function parseBenchJudgeSummary(
+  markdown: string | null | undefined
+): ParsedJudgeSummary | null {
+  if (!markdown || typeof markdown !== "string") return null;
+  const lines = markdown.split(/\r?\n/);
+  const rows: ParsedJudgeScoreRow[] = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line.startsWith("|") || !line.endsWith("|")) continue;
+    if (/^\|\s*[-:]+/.test(line)) continue; // separator row
+
+    const cells = line
+      .slice(1, -1)
+      .split("|")
+      .map((c) => c.trim().replace(/\*\*/g, "").replace(/`/g, ""));
+
+    if (cells.length < 4) continue;
+    const first = cells[0];
+    if (!first || /^model$/i.test(first) || /^metric$/i.test(first)) continue;
+
+    // Look at the last cell for overall score like "35/40" or "35.5 / 40" or "35"
+    const last = cells[cells.length - 1];
+    const ratioMatch = last.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+)/);
+    const plainMatch = !ratioMatch ? last.match(/^(\d+(?:\.\d+)?)$/) : null;
+
+    if (ratioMatch) {
+      const score = Number(ratioMatch[1]);
+      const maxScore = Number(ratioMatch[2]) || 40;
+      if (Number.isFinite(score) && score >= 0 && score <= maxScore) {
+        rows.push({ model: first, overall: score, maxScore });
+      }
+    } else if (plainMatch) {
+      const score = Number(plainMatch[1]);
+      if (Number.isFinite(score) && score >= 0 && score <= 40) {
+        rows.push({ model: first, overall: score, maxScore: 40 });
+      }
+    }
+  }
+
+  if (!rows.length) return null;
+  const sorted = [...rows].sort((a, b) => b.overall - a.overall);
+  return {
+    topModel: sorted[0].model,
+    topScore: sorted[0].overall,
+    maxScore: sorted[0].maxScore,
+    rows: sorted,
+  };
+}
+

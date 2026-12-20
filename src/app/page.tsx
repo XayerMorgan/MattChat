@@ -68,9 +68,12 @@ import { CopyBox } from "@/components/CopyBox";
 import { BridgeShell, type BridgeMessage } from "@/components/BridgeShell";
 import { MultiBenchPanel } from "@/components/MultiBenchPanel";
 import {
+  BENCH_STORAGE_KEY,
   buildBenchComparativeMarkdown,
   buildBenchJudgeMessages,
   countWords,
+  deserializeBenchState,
+  serializeBenchState,
   type BenchRun,
   type BenchSlot,
   type BenchSlotResult,
@@ -669,6 +672,31 @@ export default function Home() {
           setHistory(sanitizeHistory(parsed.history as AbHistoryItem[]));
         }
       }
+      // Restore Multi-Model Serial Evaluation queue & history safely
+      const restoredBench = deserializeBenchState(
+        localStorage.getItem(BENCH_STORAGE_KEY)
+      );
+      if (restoredBench) {
+        if (restoredBench.slots.length >= 2) {
+          setBenchSlots(restoredBench.slots);
+        }
+        if (restoredBench.judgeSource) {
+          const js = restoredBench.judgeSource;
+          setBenchJudgeSource((prev) => ({
+            ...prev,
+            provider: js.provider,
+            model: js.model,
+            baseUrl: js.baseUrl || "",
+          }));
+        }
+        if (typeof restoredBench.judgeCriteria === "string") {
+          setBenchJudgeCriteria(restoredBench.judgeCriteria);
+        }
+        setBenchAutoJudge(restoredBench.autoJudge);
+        if (restoredBench.runs.length) {
+          setBenchRuns(restoredBench.runs);
+        }
+      }
     } catch {
       /* ignore corrupt storage */
     }
@@ -676,6 +704,40 @@ export default function Home() {
     setMode("single");
     setHydrated(true);
   }, []);
+
+  // Persist Multi-Model state safely (skip while actively streaming to avoid hot writes)
+  useEffect(() => {
+    if (!hydrated || benchRunning || benchJudgeRunning) return;
+    try {
+      localStorage.setItem(
+        BENCH_STORAGE_KEY,
+        serializeBenchState({
+          slots: benchSlots,
+          judgeSource: {
+            provider: benchJudgeSource.provider,
+            model: benchJudgeSource.model,
+            baseUrl: benchJudgeSource.baseUrl,
+          },
+          judgeCriteria: benchJudgeCriteria,
+          autoJudge: benchAutoJudge,
+          runs: benchRuns,
+        })
+      );
+    } catch {
+      /* ignore storage quota errors */
+    }
+  }, [
+    hydrated,
+    benchRunning,
+    benchJudgeRunning,
+    benchSlots,
+    benchJudgeSource.provider,
+    benchJudgeSource.model,
+    benchJudgeSource.baseUrl,
+    benchJudgeCriteria,
+    benchAutoJudge,
+    benchRuns,
+  ]);
 
   // Persist after hydration only
   useEffect(() => {
@@ -1502,6 +1564,11 @@ export default function Home() {
     setAttachments([]);
     setInput("");
     setSessionMetrics([]);
+    try {
+      localStorage.removeItem(BENCH_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
     setStatus("All chats and multi-model runs cleared.");
   }, []);
 
@@ -3196,6 +3263,262 @@ export default function Home() {
     }
   };
 
+  const retryBenchSlot = useCallback(
+    async (runId: string, slotIndex: number) => {
+      if (busyRef.current || benchRunning || benchJudgeRunning) return;
+      const target = benchRunsRef.current.find((r) => r.id === runId);
+      const slotRes = target?.results[slotIndex];
+      if (!target || !slotRes) return;
+
+      benchAbortRef.current = false;
+      setBenchRunning(true);
+      setBenchActiveIndex(slotIndex);
+      setBusy(true);
+      busyRef.current = true;
+
+      const slotStartIso = nowIso();
+      const slotT0 = Date.now();
+      genStartMsRef.current = slotT0;
+      liveLastUiMsRef.current = 0;
+
+      setStatus(
+        `Retrying #${slotIndex + 1} (${shortModel(slotRes.model)})…`
+      );
+
+      setBenchRuns((prev) =>
+        prev.map((r) =>
+          r.id === runId
+            ? {
+                ...r,
+                results: r.results.map((item, idx) =>
+                  idx === slotIndex
+                    ? {
+                        ...item,
+                        status: "running",
+                        text: "",
+                        thinking: "",
+                        thinkingActive: false,
+                        error: undefined,
+                        wordCount: 0,
+                        charCount: 0,
+                        timing: { startIso: slotStartIso },
+                      }
+                    : item
+                ),
+              }
+            : r
+        )
+      );
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      const composed = composeSystemPrompt(
+        systemPrompt,
+        personalityA,
+        customPersonalityA
+      );
+      const messagesForApi: ChatMessage[] = [
+        ...(composed.system
+          ? [{ role: "system" as const, content: composed.system }]
+          : []),
+        { role: "user" as const, content: target.prompt },
+      ];
+
+      const slotSource: SourceConfig = {
+        provider: slotRes.provider,
+        model: slotRes.model,
+        baseUrl:
+          slotRes.provider === "lmstudio"
+            ? sourceA.baseUrl || lmStudioDefaultBaseUrl
+            : "",
+        temperature: sourceA.temperature,
+        enableThinking: !target.fastMode,
+        maxTokens: target.fastMode
+          ? FAST_DEFAULTS.maxTokens
+          : FAST_DEFAULTS.thinkingMaxTokens,
+        allowModelLoad:
+          slotRes.provider === "lmstudio" && Boolean(slotRes.model.trim()),
+      };
+
+      try {
+        const res = await streamChatComplete({
+          source: slotSource,
+          messages: messagesForApi,
+          signal: controller.signal,
+          onMeta: (meta) => {
+            setBenchRuns((prev) =>
+              prev.map((r) =>
+                r.id === runId
+                  ? {
+                      ...r,
+                      results: r.results.map((item, idx) =>
+                        idx === slotIndex
+                          ? { ...item, model: meta.model, label: meta.label }
+                          : item
+                      ),
+                    }
+                  : r
+              )
+            );
+          },
+          onThinking: (_chunk, full) => {
+            setBenchRuns((prev) =>
+              prev.map((r) =>
+                r.id === runId
+                  ? {
+                      ...r,
+                      results: r.results.map((item, idx) =>
+                        idx === slotIndex
+                          ? { ...item, thinking: full, thinkingActive: true }
+                          : item
+                      ),
+                    }
+                  : r
+              )
+            );
+            pushLiveGen({
+              label: `Retry #${slotIndex + 1} · ${shortModel(slotRes.model)}`,
+              thinking: full,
+            });
+          },
+          onDelta: (_chunk, full) => {
+            setBenchRuns((prev) =>
+              prev.map((r) =>
+                r.id === runId
+                  ? {
+                      ...r,
+                      results: r.results.map((item, idx) =>
+                        idx === slotIndex
+                          ? {
+                              ...item,
+                              text: full,
+                              thinkingActive: false,
+                              wordCount: countWords(full),
+                              charCount: full.length,
+                            }
+                          : item
+                      ),
+                    }
+                  : r
+              )
+            );
+            pushLiveGen({
+              label: `Retry #${slotIndex + 1} · ${shortModel(slotRes.model)}`,
+              content: full,
+            });
+          },
+        });
+
+        const endIso = nowIso();
+        const latencyMs = res.latencyMs ?? Date.now() - slotT0;
+        const outTokens =
+          res.usage?.completionTokens ?? estimateTokens(res.text || "");
+        const thinkingTokens =
+          res.usage?.reasoningTokens ??
+          (res.thinking ? estimateTokens(res.thinking) : 0);
+        const totalTokens = res.usage?.totalTokens ?? outTokens + thinkingTokens;
+        const tps = tokensPerSecond(outTokens + thinkingTokens, latencyMs);
+        const finalText = res.text || "";
+        const finalThink = res.thinking || "";
+        const resolvedModel = res.meta?.model || slotRes.model;
+        const resolvedLabel =
+          res.meta?.label || sourceLabel(slotRes.provider, resolvedModel);
+
+        setBenchRuns((prev) =>
+          prev.map((r) =>
+            r.id === runId
+              ? {
+                  ...r,
+                  results: r.results.map((item, idx) =>
+                    idx === slotIndex
+                      ? {
+                          ...item,
+                          model: resolvedModel,
+                          label: resolvedLabel,
+                          status: res.error ? "error" : "done",
+                          text: finalText,
+                          thinking: finalThink,
+                          thinkingActive: false,
+                          error: res.error,
+                          latencyMs,
+                          ttftMs: res.ttftMs ?? null,
+                          answerTtftMs: res.answerTtftMs ?? null,
+                          outTokens,
+                          thinkingTokens,
+                          promptTokens: res.usage?.promptTokens ?? null,
+                          totalTokens,
+                          tokensPerSec: tps,
+                          exactUsage: res.usage?.completionTokens != null,
+                          wordCount: countWords(finalText),
+                          charCount: finalText.length,
+                          timing: {
+                            startIso: slotStartIso,
+                            endIso,
+                            durationMs: latencyMs,
+                            ttftMs: res.ttftMs ?? null,
+                            answerTtftMs: res.answerTtftMs ?? null,
+                          },
+                        }
+                      : item
+                  ),
+                }
+              : r
+          )
+        );
+        setStatus(
+          res.error
+            ? `Retry failed: ${res.error}`
+            : `Retried #${slotIndex + 1} (${shortModel(resolvedModel)}) in ${formatMs(latencyMs)}.`
+        );
+      } catch (err) {
+        const msg =
+          controller.signal.aborted || benchAbortRef.current
+            ? "Stopped by user"
+            : err instanceof Error
+              ? err.message
+              : String(err);
+        setBenchRuns((prev) =>
+          prev.map((r) =>
+            r.id === runId
+              ? {
+                  ...r,
+                  results: r.results.map((item, idx) =>
+                    idx === slotIndex
+                      ? {
+                          ...item,
+                          status: "error",
+                          thinkingActive: false,
+                          error: msg,
+                          latencyMs: Date.now() - slotT0,
+                        }
+                      : item
+                  ),
+                }
+              : r
+          )
+        );
+      } finally {
+        setBenchRunning(false);
+        setBusy(false);
+        busyRef.current = false;
+        setLiveGen(null);
+      }
+    },
+    [
+      benchRunning,
+      benchJudgeRunning,
+      systemPrompt,
+      personalityA,
+      customPersonalityA,
+      sourceA.baseUrl,
+      sourceA.temperature,
+      lmStudioDefaultBaseUrl,
+      pushLiveGen,
+    ]
+  );
+
   const exportBenchRun = useCallback((runId: string) => {
     const target = benchRunsRef.current.find((r) => r.id === runId);
     if (!target) return;
@@ -4679,6 +5002,7 @@ export default function Home() {
       activeSlotIndex={benchActiveIndex}
       judgeRunning={benchJudgeRunning}
       onRunJudge={(id) => void runBenchJudge(id)}
+      onRetrySlot={(id, idx) => void retryBenchSlot(id, idx)}
       onExportRun={exportBenchRun}
       onClearRuns={resetAllChats}
       onPickStarter={(p) => setInput(p)}

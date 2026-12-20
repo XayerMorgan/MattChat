@@ -720,3 +720,53 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
+
+.judgeScoreBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--success) 10%, var(--bg-panel, #1e1d1b));
+  border: 1px solid color-mix(in oklch, var(--success) 38%, var(--border));
+}
+
+.judgeWinnerPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.judgeScoreChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--bg-elevated, #171615);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.elapsedPill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-elevated, #171615);
+  border: 1px solid color-mix(in oklch, var(--accent) 45%, var(--border));
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-300, var(--accent));
+  font-variant-numeric: tabular-nums;
+}
+
