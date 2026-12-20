@@ -670,3 +670,64 @@ export function parseBenchJudgeSummary(
   };
 }
 
+function csvCell(v: string | number | null | undefined): string {
+  const s = v == null ? "" : String(v);
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+/**
+ * Build an RFC-4180 CSV telemetry table for a Multi-Model serial benchmark run.
+ */
+export function buildBenchTelemetryCsv(run: BenchRun): string {
+  const headers = [
+    "run_id",
+    "started_iso",
+    "order",
+    "provider",
+    "model",
+    "status",
+    "fast_mode",
+    "latency_ms",
+    "ttft_ms",
+    "answer_ttft_ms",
+    "tokens_per_sec",
+    "thinking_tokens",
+    "output_tokens",
+    "total_tokens",
+    "word_count",
+    "char_count",
+    "error",
+    "prompt",
+  ];
+  const lines = [headers.join(",")];
+  for (const r of run.results) {
+    lines.push(
+      [
+        csvCell(run.id),
+        csvCell(run.startedIso),
+        csvCell(r.order),
+        csvCell(r.provider),
+        csvCell(r.model),
+        csvCell(r.status),
+        csvCell(run.fastMode ? "fast" : "thinking"),
+        csvCell(r.latencyMs ?? ""),
+        csvCell(r.ttftMs ?? ""),
+        csvCell(r.answerTtftMs ?? r.ttftMs ?? ""),
+        csvCell(r.tokensPerSec != null ? r.tokensPerSec.toFixed(2) : ""),
+        csvCell(r.thinkingTokens ?? ""),
+        csvCell(r.outTokens ?? ""),
+        csvCell(r.totalTokens ?? ""),
+        csvCell(r.wordCount),
+        csvCell(r.charCount),
+        csvCell(r.error ?? ""),
+        csvCell(run.prompt),
+      ].join(",")
+    );
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+

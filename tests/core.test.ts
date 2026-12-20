@@ -5,6 +5,7 @@ import {
   MAX_PERSISTED_BENCH_RUNS,
   buildBenchComparativeMarkdown,
   buildBenchJudgeMessages,
+  buildBenchTelemetryCsv,
   computeBenchHighlights,
   countWords,
   deserializeBenchState,
@@ -181,6 +182,23 @@ describe("multiBench highlights, markdown report & judge parser", () => {
     assert.equal(msgs[0].role, "system");
     assert.match(String(msgs[1].content), /thinking trace truncated/);
     assert.equal(countWords("one two   three\nfour"), 4);
+  });
+
+  it("exports RFC-4180 CSV escaping commas, quotes, and newlines safely", () => {
+    const run: BenchRun = {
+      id: "r-csv",
+      prompt: 'Compare "Tacos", Burgers\nand Pizza',
+      startedIso: "2026-12-20T12:00:00.000Z",
+      fastMode: false,
+      results: [
+        makeResult({ slotId: "s1", order: 1, error: 'Failed: "timeout", retry' }),
+      ],
+    };
+    const csv = buildBenchTelemetryCsv(run);
+    const lines = csv.trim().split("\r\n");
+    assert.ok(lines[0].startsWith("run_id,started_iso,order,provider,model"));
+    assert.match(csv, /"Failed: ""timeout"", retry"/);
+    assert.match(csv, /"Compare ""Tacos"", Burgers\nand Pizza"/);
   });
 });
 

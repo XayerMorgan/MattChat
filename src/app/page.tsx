@@ -71,6 +71,7 @@ import {
   BENCH_STORAGE_KEY,
   buildBenchComparativeMarkdown,
   buildBenchJudgeMessages,
+  buildBenchTelemetryCsv,
   countWords,
   deserializeBenchState,
   serializeBenchState,
@@ -796,11 +797,16 @@ export default function Home() {
     }
   }, [editingName]);
 
-  // Global "?" opens Help (skip when typing in inputs)
+  // Global shortcuts: "?" opens Help, Alt+1..4 switches station modes, "/" focuses composer
   useEffect(() => {
     if (!hydrated) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "?") return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !autopilotRunning) {
+        if (e.key === "1") { e.preventDefault(); setMode("single"); return; }
+        if (e.key === "2") { e.preventDefault(); setMode("ab"); return; }
+        if (e.key === "3") { e.preventDefault(); setMode("autopilot"); return; }
+        if (e.key === "4") { e.preventDefault(); setMode("bench"); return; }
+      }
       const t = e.target as HTMLElement | null;
       const tag = t?.tagName?.toLowerCase();
       if (
@@ -811,12 +817,22 @@ export default function Home() {
       ) {
         return;
       }
-      e.preventDefault();
-      setHelpOpen(true);
+      if (e.key === "?") {
+        e.preventDefault();
+        setHelpOpen(true);
+        return;
+      }
+      if (e.key === "/") {
+        const composer = document.querySelector("textarea") as HTMLTextAreaElement | null;
+        if (composer) {
+          e.preventDefault();
+          composer.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [hydrated]);
+  }, [hydrated, autopilotRunning]);
 
   // Keep source flags aligned with Fast mode toggle
   useEffect(() => {
@@ -3558,6 +3574,34 @@ export default function Home() {
     setStatus("Multi-Model Comparative Report downloaded (.md).");
   }, []);
 
+  const exportBenchCsv = useCallback((runId: string) => {
+    const target = benchRunsRef.current.find((r) => r.id === runId);
+    if (!target) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const csv = buildBenchTelemetryCsv(target);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `mattchat-multi-model-telemetry-${stamp}.csv`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus("Multi-Model Telemetry CSV downloaded.");
+  }, []);
+
+  const copyBenchRun = useCallback(async (runId: string): Promise<boolean> => {
+    const target = benchRunsRef.current.find((r) => r.id === runId);
+    if (!target) return false;
+    try {
+      await navigator.clipboard.writeText(buildBenchComparativeMarkdown(target));
+      setStatus("Multi-Model Comparative Report copied to clipboard.");
+      return true;
+    } catch {
+      setStatus("Could not access clipboard.");
+      return false;
+    }
+  }, []);
+
   const send = async (overridePrompt?: string) => {
     const prompt = (overridePrompt !== undefined ? overridePrompt : input).trim();
     const hasFiles = attachments.some((a) => !a.error);
@@ -5017,6 +5061,8 @@ export default function Home() {
       onRunJudge={(id) => void runBenchJudge(id)}
       onRetrySlot={(id, idx) => void retryBenchSlot(id, idx)}
       onExportRun={exportBenchRun}
+      onExportCsv={exportBenchCsv}
+      onCopyRun={copyBenchRun}
       onClearRuns={resetAllChats}
       onPickStarter={(p) => setInput(p)}
       onStop={stopCurrentRun}

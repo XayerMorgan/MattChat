@@ -54,6 +54,8 @@ type Props = {
   onRunJudge: (runId: string) => void;
   onRetrySlot: (runId: string, slotIndex: number) => void;
   onExportRun: (runId: string) => void;
+  onExportCsv: (runId: string) => void;
+  onCopyRun: (runId: string) => Promise<boolean>;
   onClearRuns: () => void;
   onPickStarter: (prompt: string) => void;
   onStop: () => void;
@@ -91,6 +93,8 @@ export function MultiBenchPanel(props: Props) {
     onRunJudge,
     onRetrySlot,
     onExportRun,
+    onExportCsv,
+    onCopyRun,
     onClearRuns,
     onPickStarter,
     onStop,
@@ -99,6 +103,7 @@ export function MultiBenchPanel(props: Props) {
   const [setupOpen, setSetupOpen] = useState(true);
   const [viewMode, setViewMode] = useState<"grid" | "stack" | "tabs">("grid");
   const [activeTabByRun, setActiveTabByRun] = useState<Record<string, number>>({});
+  const [copiedRunId, setCopiedRunId] = useState<string | null>(null);
   const [stepElapsedMs, setStepElapsedMs] = useState(0);
 
   useEffect(() => {
@@ -623,11 +628,39 @@ export function MultiBenchPanel(props: Props) {
                   type="button"
                   className={styles.smallBtn}
                   disabled={running}
+                  onClick={async () => {
+                    const ok = await onCopyRun(run.id);
+                    if (ok) {
+                      setCopiedRunId(run.id);
+                      window.setTimeout(() => {
+                        setCopiedRunId((cur) => (cur === run.id ? null : cur));
+                      }, 1800);
+                    }
+                  }}
+                  title="Copy full Comparative Report Markdown to clipboard"
+                >
+                  <Icon name={copiedRunId === run.id ? "check" : "copy"} size={13} />
+                  <span>{copiedRunId === run.id ? "Copied" : "Copy Report"}</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.smallBtn}
+                  disabled={running}
                   onClick={() => onExportRun(run.id)}
                   title="Download comparative telemetry, AI Judge assessment, and all model responses as Markdown"
                 >
                   <Icon name="file" size={13} />
-                  <span>Comparative Report .md</span>
+                  <span>Report .md</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.smallBtn}
+                  disabled={running}
+                  onClick={() => onExportCsv(run.id)}
+                  title="Download comparative telemetry metrics as CSV"
+                >
+                  <Icon name="download" size={13} />
+                  <span>CSV</span>
                 </button>
               </div>
             </div>
