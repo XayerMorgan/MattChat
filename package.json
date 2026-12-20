@@ -14,6 +14,7 @@
     "start:win": "powershell -ExecutionPolicy Bypass -File scripts/start-windows.ps1",
     "check:env": "bash scripts/check-env.sh",
     "dev:turbo": "next dev --port 3000 --turbopack",
+    "test": "node --import ./tests/ts-resolve-hook.mjs --test tests/*.test.ts",
     "lint": "eslint"
   },
   "dependencies": {

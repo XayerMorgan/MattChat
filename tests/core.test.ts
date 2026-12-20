@@ -1,0 +1,232 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  MAX_PERSISTED_BENCH_RUNS,
+  buildBenchComparativeMarkdown,
+  buildBenchJudgeMessages,
+  computeBenchHighlights,
+  countWords,
+  deserializeBenchState,
+  parseBenchJudgeSummary,
+  serializeBenchState,
+  type BenchRun,
+  type BenchSlotResult,
+} from "../src/lib/multiBench";
+import {
+  normalizeOpenAIBaseUrl,
+  pickBestModel,
+} from "../src/lib/providers";
+import { ThinkingSplitter } from "../src/lib/thinking";
+
+function makeResult(overrides: Partial<BenchSlotResult> = {}): BenchSlotResult {
+  return {
+    slotId: "s1",
+    order: 1,
+    provider: "lmstudio",
+    model: "gemma-3-27b",
+    label: "gemma-3-27b · LM Studio",
+    status: "done",
+    text: "Tacos win because of flavor versatility and portability.",
+    thinking: "Comparing tacos vs burgers across flavor, texture, and variety.",
+    latencyMs: 3200,
+    ttftMs: 420,
+    answerTtftMs: 900,
+    outTokens: 120,
+    thinkingTokens: 80,
+    promptTokens: 40,
+    totalTokens: 240,
+    tokensPerSec: 62.5,
+    wordCount: 9,
+    charCount: 55,
+    ...overrides,
+  };
+}
+
+describe("multiBench persistence & hostile inputs", () => {
+  it("recovers gracefully from null, empty, and corrupt JSON", () => {
+    assert.equal(deserializeBenchState(null), null);
+    assert.equal(deserializeBenchState(""), null);
+    assert.equal(deserializeBenchState("{corrupt json!!!"), null);
+    assert.equal(deserializeBenchState("12345"), null);
+  });
+
+  it("recovers interrupted running/queued slots after a page reload", () => {
+    const run: BenchRun = {
+      id: "run-1",
+      prompt: "Compare SQLite vs DuckDB",
+      startedIso: "2026-12-20T12:00:00.000Z",
+      fastMode: false,
+      results: [
+        makeResult({ slotId: "s1", order: 1, status: "done" }),
+        makeResult({ slotId: "s2", order: 2, status: "running", text: "" }),
+        makeResult({ slotId: "s3", order: 3, status: "queued", text: "" }),
+      ],
+      judge: {
+        provider: "lmstudio",
+        model: "gemma-3-27b",
+        label: "gemma-3-27b",
+        status: "running",
+        content: "",
+        thinking: "",
+      },
+    };
+
+    const raw = serializeBenchState({
+      slots: [
+        { id: "s1", provider: "lmstudio", model: "gemma-3-27b" },
+        { id: "s2", provider: "lmstudio", model: "qwen2.5-32b" },
+      ],
+      judgeSource: { provider: "lmstudio", model: "gemma-3-27b" },
+      judgeCriteria: "accuracy",
+      autoJudge: true,
+      runs: [run],
+    });
+
+    const restored = deserializeBenchState(raw);
+    assert.ok(restored);
+    assert.equal(restored.runs.length, 1);
+    assert.equal(restored.runs[0].results[0].status, "done");
+    assert.equal(restored.runs[0].results[1].status, "error");
+    assert.match(restored.runs[0].results[1].error || "", /Interrupted/i);
+    assert.equal(restored.runs[0].results[2].status, "error");
+    assert.equal(restored.runs[0].judge?.status, "error");
+  });
+
+  it("caps persisted run count and clamps huge 100k-char responses", () => {
+    const hugeText = "word ".repeat(25_000); // 125,000 chars
+    const runs: BenchRun[] = Array.from({ length: 15 }, (_, i) => ({
+      id: `run-${i}`,
+      prompt: `Prompt ${i}`,
+      startedIso: "2026-12-20T12:00:00.000Z",
+      fastMode: true,
+      results: [makeResult({ text: hugeText, thinking: hugeText })],
+    }));
+
+    const raw = serializeBenchState({
+      slots: [],
+      judgeCriteria: "",
+      autoJudge: false,
+      runs,
+    });
+    const restored = deserializeBenchState(raw);
+    assert.ok(restored);
+    assert.equal(restored.runs.length, MAX_PERSISTED_BENCH_RUNS);
+    assert.ok(restored.runs[0].results[0].text.length < 33_000);
+    assert.ok(restored.runs[0].results[0].thinking.length < 17_000);
+  });
+});
+
+describe("multiBench highlights, markdown report & judge parser", () => {
+  it("computes accurate standout highlights across 4 models", () => {
+    const results = [
+      makeResult({ slotId: "s1", order: 1, latencyMs: 1800, answerTtftMs: 250, tokensPerSec: 90, thinkingTokens: 20, wordCount: 120 }),
+      makeResult({ slotId: "s2", order: 2, latencyMs: 6500, answerTtftMs: 1200, tokensPerSec: 45, thinkingTokens: 600, wordCount: 410 }),
+      makeResult({ slotId: "s3", order: 3, latencyMs: 4200, answerTtftMs: 400, tokensPerSec: 70, thinkingTokens: 150, wordCount: 520 }),
+      makeResult({ slotId: "s4", order: 4, status: "error", error: "Timeout", latencyMs: 100, wordCount: 0 }),
+    ];
+
+    const hl = computeBenchHighlights(results);
+    assert.equal(hl.fastestTotalId, "s1");
+    assert.equal(hl.fastestTtftId, "s1");
+    assert.equal(hl.highestTpsId, "s1");
+    assert.equal(hl.deepestThinkingId, "s2");
+    assert.equal(hl.mostComprehensiveId, "s3");
+  });
+
+  it("parses Quality Judge Markdown scorecard table and ranks top model", () => {
+    const md = [
+      "## Executive Summary",
+      "Qwen 3.8 led overall.",
+      "",
+      "| Model | Total Time | Speed | Time & Eff. (/10) | Thinking (/10) | Quality (/10) | Comprehensiveness (/10) | Overall (/40) |",
+      "|---|---|---|---|---|---|---|---|",
+      "| `gemma-3-27b` | 2.1s | 85 tok/s | 9 | 7 | 8 | 7 | **31/40** |",
+      "| `qwen3.8-27b` | 4.8s | 55 tok/s | 8 | 9.5 | 9.5 | 9 | **36/40** |",
+      "| `qwen2.5-32b` | 3.4s | 62 tok/s | 8 | 8 | 8.5 | 8.5 | 33/40 |",
+    ].join("\n");
+
+    const parsed = parseBenchJudgeSummary(md);
+    assert.ok(parsed);
+    assert.equal(parsed.topModel, "qwen3.8-27b");
+    assert.equal(parsed.topScore, 36);
+    assert.equal(parsed.maxScore, 40);
+    assert.equal(parsed.rows.length, 3);
+    assert.equal(parsed.rows[2].model, "gemma-3-27b");
+  });
+
+  it("returns null when judge output has no scorecard table", () => {
+    assert.equal(parseBenchJudgeSummary("Just plain text verdict."), null);
+    assert.equal(parseBenchJudgeSummary(""), null);
+  });
+
+  it("builds comparative markdown and truncates huge thinking traces for judge messages", () => {
+    const run: BenchRun = {
+      id: "r1",
+      prompt: "Explain KV cache",
+      startedIso: "2026-12-20T12:00:00.000Z",
+      fastMode: false,
+      results: [
+        makeResult({ slotId: "s1", order: 1, thinking: "x".repeat(6000) }),
+        makeResult({ slotId: "s2", order: 2, model: "qwen3.8-27b" }),
+      ],
+    };
+
+    const md = buildBenchComparativeMarkdown(run);
+    assert.match(md, /MattChat Multi-Model Serial Comparison Report/);
+    assert.match(md, /qwen3\.8-27b/);
+
+    const msgs = buildBenchJudgeMessages(run, "Focus on clarity");
+    assert.equal(msgs.length, 2);
+    assert.equal(msgs[0].role, "system");
+    assert.match(String(msgs[1].content), /thinking trace truncated/);
+    assert.equal(countWords("one two   three\nfour"), 4);
+  });
+});
+
+describe("providers URL normalization & model selection", () => {
+  it("normalizes bare host:port, collapses /v1/v1, and preserves Gemini path", () => {
+    assert.equal(
+      normalizeOpenAIBaseUrl("192.168.4.152:1234"),
+      "http://192.168.4.152:1234/v1"
+    );
+    assert.equal(
+      normalizeOpenAIBaseUrl("http://192.168.4.152:1234/v1/v1/"),
+      "http://192.168.4.152:1234/v1"
+    );
+    assert.equal(
+      normalizeOpenAIBaseUrl("https://generativelanguage.googleapis.com/v1beta/openai/"),
+      "https://generativelanguage.googleapis.com/v1beta/openai"
+    );
+  });
+
+  it("pins LM Studio to loaded model when load state is known", () => {
+    const picked = pickBestModel({
+      provider: "lmstudio",
+      models: ["gemma-3-27b", "qwen3.8-27b"],
+      loadedModels: ["qwen3.8-27b"],
+      current: "gemma-3-27b",
+    });
+    assert.equal(picked, "qwen3.8-27b");
+  });
+});
+
+describe("ThinkingSplitter streaming parser", () => {
+  it("splits <think> tags cleanly across arbitrary chunk boundaries", () => {
+    const splitter = new ThinkingSplitter();
+    let thinking = "";
+    let content = "";
+    const chunks = ["<thi", "nk>step 1 ", "step 2</th", "ink>Final ", "answer."];
+    for (const c of chunks) {
+      const res = splitter.push(c);
+      thinking += res.thinking;
+      content += res.content;
+    }
+    const tail = splitter.flush();
+    thinking += tail.thinking;
+    content += tail.content;
+
+    assert.equal(thinking.trim(), "step 1 step 2");
+    assert.equal(content.trim(), "Final answer.");
+  });
+});
