@@ -5085,6 +5085,7 @@ export default function Home() {
       onExportCsv={exportBenchCsv}
       onExportAllCsv={exportAllBenchCsv}
       onCopyRun={copyBenchRun}
+      onRerunPrompt={(p) => void send(p)}
       onDeleteRun={deleteBenchRun}
       onClearRuns={resetAllChats}
       onPickStarter={(p) => setInput(p)}

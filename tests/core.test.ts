@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { APP_VERSION } from "../src/lib/appMeta";
 import {
+  MAX_BENCH_PRESETS,
   MAX_PERSISTED_BENCH_RUNS,
   buildAllBenchRunsCsv,
   buildBenchComparativeMarkdown,
@@ -12,10 +13,14 @@ import {
   computeBenchHighlights,
   computeBenchLeaderboard,
   countWords,
+  deserializeBenchPresets,
   deserializeBenchState,
   findDuplicateBenchSlots,
   parseBenchJudgeSummary,
+  serializeBenchPresets,
   serializeBenchState,
+  sortBenchResults,
+  type BenchQueuePreset,
   type BenchRun,
   type BenchSlotResult,
 } from "../src/lib/multiBench";
@@ -370,5 +375,47 @@ describe("cross-run leaderboard, all-runs CSV, and version QC", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
     assert.equal(APP_VERSION, pkg.version);
     assert.match(APP_VERSION, /^\d+\.\d+\.\d+$/);
+  });
+});
+
+describe("sortable telemetry & saved queue presets", () => {
+  it("sorts telemetry columns and always pins null/error rows to the bottom", () => {
+    const rows = [
+      makeResult({ slotId: "s1", order: 1, latencyMs: 4200, tokensPerSec: 40 }),
+      makeResult({ slotId: "s2", order: 2, status: "error", latencyMs: undefined, tokensPerSec: null }),
+      makeResult({ slotId: "s3", order: 3, latencyMs: 1500, tokensPerSec: 95 }),
+    ];
+
+    const byTimeAsc = sortBenchResults(rows, "latencyMs", "asc");
+    assert.deepEqual(
+      byTimeAsc.map((r) => r.slotId),
+      ["s3", "s1", "s2"]
+    );
+
+    const bySpeedDesc = sortBenchResults(rows, "tokensPerSec", "desc");
+    assert.deepEqual(
+      bySpeedDesc.map((r) => r.slotId),
+      ["s3", "s1", "s2"]
+    );
+  });
+
+  it("serializes/deserializes queue presets safely with cap & corrupt JSON recovery", () => {
+    assert.deepEqual(deserializeBenchPresets(null), []);
+    assert.deepEqual(deserializeBenchPresets("{broken"), []);
+
+    const presets: BenchQueuePreset[] = Array.from({ length: 20 }, (_, i) => ({
+      id: `p-${i}`,
+      name: `  Lineup ${i}  `,
+      savedIso: "2026-12-20T12:00:00.000Z",
+      slots: [
+        { id: "a", provider: "lmstudio", model: "gemma-3-27b" },
+        { id: "b", provider: "lmstudio", model: "qwen3.8-27b" },
+      ],
+    }));
+
+    const restored = deserializeBenchPresets(serializeBenchPresets(presets));
+    assert.equal(restored.length, MAX_BENCH_PRESETS);
+    assert.equal(restored[0].name, "Lineup 0");
+    assert.equal(restored[0].slots.length, 2);
   });
 });

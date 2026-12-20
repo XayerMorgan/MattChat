@@ -928,5 +928,135 @@ export function buildAllBenchRunsCsv(runs: BenchRun[]): string {
   return chunks.join("\r\n") + "\r\n";
 }
 
+export type BenchSortKey =
+  | "order"
+  | "latencyMs"
+  | "ttftMs"
+  | "tokensPerSec"
+  | "thinkingTokens"
+  | "outTokens"
+  | "wordCount";
+
+export type BenchSortDir = "asc" | "desc";
+
+/**
+ * Sort a benchmark run's telemetry rows by any metric column, always pinning
+ * missing/null values to the bottom regardless of sort direction.
+ */
+export function sortBenchResults(
+  results: BenchSlotResult[],
+  key: BenchSortKey,
+  dir: BenchSortDir
+): BenchSlotResult[] {
+  if (!Array.isArray(results) || results.length <= 1) return [...(results || [])];
+  const metricOf = (r: BenchSlotResult): number | null => {
+    switch (key) {
+      case "order":
+        return r.order;
+      case "latencyMs":
+        return r.latencyMs != null && Number.isFinite(r.latencyMs) && r.latencyMs > 0
+          ? r.latencyMs
+          : null;
+      case "ttftMs": {
+        const v = r.answerTtftMs ?? r.ttftMs;
+        return v != null && Number.isFinite(v) && v > 0 ? v : null;
+      }
+      case "tokensPerSec":
+        return r.tokensPerSec != null && Number.isFinite(r.tokensPerSec) && r.tokensPerSec > 0
+          ? r.tokensPerSec
+          : null;
+      case "thinkingTokens":
+        return r.thinkingTokens != null && Number.isFinite(r.thinkingTokens) && r.thinkingTokens > 0
+          ? r.thinkingTokens
+          : null;
+      case "outTokens":
+        return r.outTokens != null && Number.isFinite(r.outTokens) && r.outTokens > 0
+          ? r.outTokens
+          : null;
+      case "wordCount":
+        return r.wordCount > 0 ? r.wordCount : null;
+    }
+  };
+
+  return [...results].sort((a, b) => {
+    const av = metricOf(a);
+    const bv = metricOf(b);
+    if (av == null && bv == null) return a.order - b.order;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    if (av !== bv) return dir === "asc" ? av - bv : bv - av;
+    return a.order - b.order;
+  });
+}
+
+export const BENCH_PRESETS_STORAGE_KEY = "mattchat.multiBench.presets.v1";
+export const MAX_BENCH_PRESETS = 12;
+
+export type BenchQueuePreset = {
+  id: string;
+  name: string;
+  slots: BenchSlot[];
+  savedIso: string;
+};
+
+export function serializeBenchPresets(presets: BenchQueuePreset[]): string {
+  const safe = (Array.isArray(presets) ? presets : [])
+    .slice(0, MAX_BENCH_PRESETS)
+    .map((p, idx) => ({
+      id: typeof p.id === "string" && p.id ? p.id : `preset-${idx + 1}`,
+      name: (p.name || "").trim().slice(0, 48) || `Lineup ${idx + 1}`,
+      savedIso: typeof p.savedIso === "string" ? p.savedIso : new Date().toISOString(),
+      slots: (Array.isArray(p.slots) ? p.slots : []).slice(0, 6).map((s, sIdx) => ({
+        id: s.id || `slot-${sIdx + 1}`,
+        provider: isValidProvider(s.provider) ? s.provider : ("lmstudio" as ProviderId),
+        model: typeof s.model === "string" ? s.model : "",
+        baseUrl: typeof s.baseUrl === "string" ? s.baseUrl : "",
+      })),
+    }))
+    .filter((p) => p.slots.length >= 2);
+  return JSON.stringify(safe);
+}
+
+export function deserializeBenchPresets(raw: string | null | undefined): BenchQueuePreset[] {
+  if (!raw || typeof raw !== "string") return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: BenchQueuePreset[] = [];
+  for (let i = 0; i < parsed.length && out.length < MAX_BENCH_PRESETS; i++) {
+    const item = parsed[i];
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const rawSlots = Array.isArray(obj.slots) ? obj.slots : [];
+    const slots: BenchSlot[] = rawSlots
+      .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+      .slice(0, 6)
+      .map((s, sIdx) => ({
+        id: typeof s.id === "string" && s.id ? s.id : `slot-${sIdx + 1}`,
+        provider: isValidProvider(s.provider) ? s.provider : "lmstudio",
+        model: typeof s.model === "string" ? s.model : "",
+        baseUrl: typeof s.baseUrl === "string" ? s.baseUrl : "",
+      }));
+    if (slots.length < 2) continue;
+    out.push({
+      id: typeof obj.id === "string" && obj.id ? obj.id : `preset-${i + 1}`,
+      name:
+        typeof obj.name === "string" && obj.name.trim()
+          ? obj.name.trim().slice(0, 48)
+          : `Lineup ${out.length + 1}`,
+      savedIso:
+        typeof obj.savedIso === "string" && obj.savedIso
+          ? obj.savedIso
+          : new Date().toISOString(),
+      slots,
+    });
+  }
+  return out;
+}
+
 
 

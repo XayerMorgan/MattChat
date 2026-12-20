@@ -14,15 +14,23 @@ import {
   type SourceConfig,
 } from "@/lib/providers";
 import {
+  BENCH_PRESETS_STORAGE_KEY,
+  MAX_BENCH_PRESETS,
   computeBenchHighlights,
   computeBenchLeaderboard,
+  deserializeBenchPresets,
   findDuplicateBenchSlots,
   fmtBenchMs,
   fmtBenchTok,
   fmtBenchTps,
   parseBenchJudgeSummary,
+  serializeBenchPresets,
+  sortBenchResults,
+  type BenchQueuePreset,
   type BenchRun,
   type BenchSlot,
+  type BenchSortDir,
+  type BenchSortKey,
 } from "@/lib/multiBench";
 import styles from "./MultiBenchPanel.module.css";
 
@@ -59,6 +67,7 @@ type Props = {
   onExportCsv: (runId: string) => void;
   onExportAllCsv: () => void;
   onCopyRun: (runId: string) => Promise<boolean>;
+  onRerunPrompt: (prompt: string) => void;
   onDeleteRun: (runId: string) => void;
   onClearRuns: () => void;
   onPickStarter: (prompt: string) => void;
@@ -100,6 +109,7 @@ export function MultiBenchPanel(props: Props) {
     onExportCsv,
     onExportAllCsv,
     onCopyRun,
+    onRerunPrompt,
     onDeleteRun,
     onClearRuns,
     onPickStarter,
@@ -111,6 +121,69 @@ export function MultiBenchPanel(props: Props) {
   const [activeTabByRun, setActiveTabByRun] = useState<Record<string, number>>({});
   const [copiedRunId, setCopiedRunId] = useState<string | null>(null);
   const [stepElapsedMs, setStepElapsedMs] = useState(0);
+  const [sortByRun, setSortByRun] = useState<
+    Record<string, { key: BenchSortKey; dir: BenchSortDir }>
+  >({});
+  const [presets, setPresets] = useState<BenchQueuePreset[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      return deserializeBenchPresets(window.localStorage.getItem(BENCH_PRESETS_STORAGE_KEY));
+    } catch {
+      return [];
+    }
+  });
+  const [presetName, setPresetName] = useState("");
+
+  const persistPresets = (next: BenchQueuePreset[]) => {
+    setPresets(next);
+    try {
+      window.localStorage.setItem(BENCH_PRESETS_STORAGE_KEY, serializeBenchPresets(next));
+    } catch {
+      /* ignore quota errors */
+    }
+  };
+
+  const saveCurrentPreset = () => {
+    const cleaned = presetName.trim().slice(0, 48) || `Lineup ${presets.length + 1} (${slots.length}m)`;
+    const nextPreset: BenchQueuePreset = {
+      id: `preset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cleaned,
+      savedIso: new Date().toISOString(),
+      slots: slots.map((s) => ({ ...s })),
+    };
+    const next = [nextPreset, ...presets.filter((p) => p.name.toLowerCase() !== cleaned.toLowerCase())].slice(
+      0,
+      MAX_BENCH_PRESETS
+    );
+    persistPresets(next);
+    setPresetName("");
+  };
+
+  const loadPreset = (preset: BenchQueuePreset) => {
+    if (running) return;
+    onSlotsChange(
+      preset.slots.map((s, idx) => ({
+        ...s,
+        id: `slot-${Date.now()}-${idx}`,
+      }))
+    );
+  };
+
+  const deletePreset = (id: string) => {
+    persistPresets(presets.filter((p) => p.id !== id));
+  };
+
+  const toggleSort = (runId: string, key: BenchSortKey) => {
+    setSortByRun((prev) => {
+      const cur = prev[runId];
+      if (cur && cur.key === key) {
+        return { ...prev, [runId]: { key, dir: cur.dir === "asc" ? "desc" : "asc" } };
+      }
+      const defaultDir: BenchSortDir =
+        key === "order" || key === "latencyMs" || key === "ttftMs" ? "asc" : "desc";
+      return { ...prev, [runId]: { key, dir: defaultDir } };
+    });
+  };
 
   useEffect(() => {
     if (!running && !judgeRunning) return;
@@ -262,6 +335,57 @@ export function MultiBenchPanel(props: Props) {
 
         {setupOpen && (
           <div className={styles.setupBody}>
+            {/* Saved Queue Presets */}
+            <div className={styles.presetRow}>
+              <input
+                type="text"
+                className={styles.presetInput}
+                placeholder="Save lineup as preset (e.g. Fast 4, Reasoning 4)…"
+                value={presetName}
+                maxLength={48}
+                disabled={running}
+                onChange={(e) => setPresetName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    saveCurrentPreset();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className={styles.smallBtn}
+                disabled={running || slots.length < 2}
+                onClick={saveCurrentPreset}
+                title="Save current model queue as a reusable 1-click preset"
+              >
+                Save Preset
+              </button>
+              {presets.map((p) => (
+                <span key={p.id} className={styles.presetChip}>
+                  <button
+                    type="button"
+                    className={styles.presetLoadBtn}
+                    disabled={running}
+                    onClick={() => loadPreset(p)}
+                    title={`Load ${p.name} (${p.slots.length} models)`}
+                  >
+                    {p.name} · {p.slots.length}m
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.presetDelBtn}
+                    disabled={running}
+                    onClick={() => deletePreset(p.id)}
+                    aria-label={`Delete preset ${p.name}`}
+                    title={`Delete preset ${p.name}`}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+
             <div className={styles.slotsGrid}>
               {slots.map((slot, idx) => {
                 const catalog = modelsForProvider(slot.provider);
@@ -703,6 +827,16 @@ export function MultiBenchPanel(props: Props) {
               <div className={styles.runHeaderActions}>
                 <button
                   type="button"
+                  className={styles.smallBtn}
+                  disabled={running || judgeRunning || !run.prompt.trim()}
+                  onClick={() => onRerunPrompt(run.prompt)}
+                  title="Re-run this exact prompt against the current model queue"
+                >
+                  <Icon name="retry" size={13} />
+                  <span>Re-run</span>
+                </button>
+                <button
+                  type="button"
                   className={`${styles.smallBtn} ${styles.smallBtnAccent}`}
                   disabled={running || judgeRunning || completedCount < 1}
                   onClick={() => onRunJudge(run.id)}
@@ -769,22 +903,46 @@ export function MultiBenchPanel(props: Props) {
             </div>
 
             {/* Comparative Telemetry Matrix */}
+            {(() => {
+              const sortState = sortByRun[run.id] || { key: "order" as BenchSortKey, dir: "asc" as BenchSortDir };
+              const sortedResults = sortBenchResults(run.results, sortState.key, sortState.dir);
+              const renderSortTh = (label: string, key: BenchSortKey) => {
+                const active = sortState.key === key;
+                return (
+                  <th
+                    aria-sort={
+                      active ? (sortState.dir === "asc" ? "ascending" : "descending") : "none"
+                    }
+                  >
+                    <button
+                      type="button"
+                      className={`${styles.sortThBtn} ${active ? styles.sortThActive : ""}`}
+                      onClick={() => toggleSort(run.id, key)}
+                      title={`Sort by ${label}`}
+                    >
+                      <span>{label}</span>
+                      {active && <span>{sortState.dir === "asc" ? "▲" : "▼"}</span>}
+                    </button>
+                  </th>
+                );
+              };
+              return (
             <div className={styles.tableWrap}>
               <table className={styles.compTable} aria-label="Comparative model telemetry">
                 <thead>
                   <tr>
-                    <th>#</th>
+                    {renderSortTh("#", "order")}
                     <th>Model</th>
-                    <th>Total Time</th>
-                    <th>TTFT</th>
-                    <th>Speed</th>
-                    <th>Thinking</th>
-                    <th>Output</th>
-                    <th>Words</th>
+                    {renderSortTh("Total Time", "latencyMs")}
+                    {renderSortTh("TTFT", "ttftMs")}
+                    {renderSortTh("Speed", "tokensPerSec")}
+                    {renderSortTh("Thinking", "thinkingTokens")}
+                    {renderSortTh("Output", "outTokens")}
+                    {renderSortTh("Words", "wordCount")}
                   </tr>
                 </thead>
                 <tbody>
-                  {run.results.map((r) => {
+                  {sortedResults.map((r) => {
                     const timePct =
                       r.latencyMs != null
                         ? Math.max(4, Math.round((r.latencyMs / maxTime) * 100))
@@ -876,6 +1034,8 @@ export function MultiBenchPanel(props: Props) {
                 </tbody>
               </table>
             </div>
+              );
+            })()}
 
             {/* AI Quality Judge Assessment (prominent right under telemetry matrix!) */}
             {run.judge && (() => {

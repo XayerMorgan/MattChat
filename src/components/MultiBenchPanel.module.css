@@ -788,3 +788,80 @@
   flex-wrap: wrap;
 }
 
+.presetRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.presetInput {
+  flex: 1 1 220px;
+  min-width: 180px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, #171615);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.presetChip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--bg-elevated, #171615);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.presetLoadBtn {
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.presetLoadBtn:hover {
+  background: var(--accent-soft);
+  color: var(--accent-300, var(--accent));
+}
+
+.presetDelBtn {
+  padding: 4px 7px;
+  border: none;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.presetDelBtn:hover {
+  color: var(--danger);
+}
+
+.sortThBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.sortThBtn:hover,
+.sortThActive {
+  color: var(--accent-300, var(--accent));
+}
+
