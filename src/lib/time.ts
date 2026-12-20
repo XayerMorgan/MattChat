@@ -4,6 +4,10 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
+export function nowMs(): number {
+  return Date.now();
+}
+
 /** Wall clock with milliseconds, in the browser's local timezone. */
 export function formatClinicalTime(iso?: string | null): string {
   if (!iso) return "—";

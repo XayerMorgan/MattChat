@@ -32,7 +32,7 @@ import {
   formatBytes,
   type PreparedAttachment,
 } from "@/lib/attachments";
-import { nowIso, type TimingStamp } from "@/lib/time";
+import { durationBetween, nowIso, nowMs, type TimingStamp } from "@/lib/time";
 import { FAST_DEFAULTS } from "@/lib/speed";
 import { streamChatComplete } from "@/lib/streamClient";
 import { mattchatHeaders } from "@/lib/clientId";
@@ -603,7 +603,10 @@ export default function Home() {
 
   // Hydrate prefs client-side only. Never contacts LM Studio.
   useEffect(() => {
-    try {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
       // Drop older storage versions (duplicate history keys, old defaults, etc.)
       try {
         for (let i = 0; i < localStorage.length; i++) {
@@ -703,6 +706,10 @@ export default function Home() {
     // Always land in Single, even with no saved prefs
     setMode("single");
     setHydrated(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Persist Multi-Model state safely (skip while actively streaming to avoid hot writes)
@@ -814,19 +821,26 @@ export default function Home() {
   // Keep source flags aligned with Fast mode toggle
   useEffect(() => {
     if (!hydrated) return;
-    const patch: Partial<SourceConfig> = fastMode
-      ? {
-          enableThinking: false,
-          maxTokens: FAST_DEFAULTS.maxTokens,
-          temperature: FAST_DEFAULTS.temperature,
-        }
-      : {
-          enableThinking: true,
-          maxTokens: FAST_DEFAULTS.thinkingMaxTokens,
-        };
-    setSourceA((s) => ({ ...s, ...patch }));
-    setSourceB((s) => ({ ...s, ...patch }));
-    if (fastMode) setPersonalityA("concise");
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const patch: Partial<SourceConfig> = fastMode
+        ? {
+            enableThinking: false,
+            maxTokens: FAST_DEFAULTS.maxTokens,
+            temperature: FAST_DEFAULTS.temperature,
+          }
+        : {
+            enableThinking: true,
+            maxTokens: FAST_DEFAULTS.thinkingMaxTokens,
+          };
+      setSourceA((s) => ({ ...s, ...patch }));
+      setSourceB((s) => ({ ...s, ...patch }));
+      if (fastMode) setPersonalityA("concise");
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [fastMode, hydrated]);
 
   useEffect(() => {
@@ -1350,10 +1364,17 @@ export default function Home() {
   }, [refreshKeysCount, fetchModels, mode]);
 
   useEffect(() => {
-    void refreshKeysCount();
-    if (typeof window !== "undefined" && window.location.port) {
-      setActivePort(window.location.port);
-    }
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      void refreshKeysCount();
+      if (typeof window !== "undefined" && window.location.port) {
+        setActivePort(window.location.port);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [refreshKeysCount]);
 
   // Auto-scan Session A on mount so available models populate the dropdown right away.
@@ -2688,36 +2709,43 @@ export default function Home() {
   useEffect(() => {
     const lmModels = runtimeA.modelDetails;
     if (!lmModels.length) return;
-    setBenchSlots((prev) => {
-      const hasEmpty = prev.some((s) => s.provider === "lmstudio" && !s.model.trim());
-      if (!hasEmpty) return prev;
-      let cursor = 0;
-      const used = new Set(prev.map((s) => s.model).filter(Boolean));
-      return prev.map((s) => {
-        if (s.provider !== "lmstudio" || s.model.trim()) return s;
-        while (cursor < lmModels.length && used.has(lmModels[cursor].id)) {
-          cursor += 1;
-        }
-        const pick = lmModels[cursor]?.id || lmModels[0]?.id || "";
-        if (pick) used.add(pick);
-        return {
-          ...s,
-          model: pick,
-          baseUrl: s.baseUrl || sourceA.baseUrl || lmStudioDefaultBaseUrl,
-        };
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setBenchSlots((prev) => {
+        const hasEmpty = prev.some((s) => s.provider === "lmstudio" && !s.model.trim());
+        if (!hasEmpty) return prev;
+        let cursor = 0;
+        const used = new Set(prev.map((s) => s.model).filter(Boolean));
+        return prev.map((s) => {
+          if (s.provider !== "lmstudio" || s.model.trim()) return s;
+          while (cursor < lmModels.length && used.has(lmModels[cursor].id)) {
+            cursor += 1;
+          }
+          const pick = lmModels[cursor]?.id || lmModels[0]?.id || "";
+          if (pick) used.add(pick);
+          return {
+            ...s,
+            model: pick,
+            baseUrl: s.baseUrl || sourceA.baseUrl || lmStudioDefaultBaseUrl,
+          };
+        });
+      });
+      setBenchJudgeSource((prev) => {
+        if (prev.provider !== "lmstudio" || prev.model.trim()) return prev;
+        const loaded = lmModels.find((m) => m.loaded)?.id || lmModels[0]?.id || "";
+        return loaded
+          ? {
+              ...prev,
+              model: loaded,
+              baseUrl: prev.baseUrl || sourceA.baseUrl || lmStudioDefaultBaseUrl,
+            }
+          : prev;
       });
     });
-    setBenchJudgeSource((prev) => {
-      if (prev.provider !== "lmstudio" || prev.model.trim()) return prev;
-      const loaded = lmModels.find((m) => m.loaded)?.id || lmModels[0]?.id || "";
-      return loaded
-        ? {
-            ...prev,
-            model: loaded,
-            baseUrl: prev.baseUrl || sourceA.baseUrl || lmStudioDefaultBaseUrl,
-          }
-        : prev;
-    });
+    return () => {
+      cancelled = true;
+    };
   }, [runtimeA.modelDetails, sourceA.baseUrl, lmStudioDefaultBaseUrl]);
 
   const scanBenchProvider = useCallback(
@@ -3560,7 +3588,7 @@ export default function Home() {
     setAttachments([]);
     setBusy(true);
     busyRef.current = true;
-    genStartMsRef.current = Date.now();
+    genStartMsRef.current = nowMs();
     liveLastUiMsRef.current = 0;
     setLiveGen({
       active: true,
@@ -3714,7 +3742,7 @@ export default function Home() {
           error: result.error || "",
         });
         const durationMs =
-          result.latencyMs ?? Date.now() - new Date(startIso).getTime();
+          result.latencyMs ?? (durationBetween(startIso, nowIso()) ?? 0);
         const completionTok =
           result.usage?.completionTokens ??
           estimateTokens(result.text || "") +
@@ -3773,7 +3801,7 @@ export default function Home() {
                   timing: {
                     startIso,
                     endIso,
-                    durationMs: Date.now() - new Date(startIso).getTime(),
+                    durationMs: durationBetween(startIso, endIso) ?? 0,
                   },
                 }
               : msg
@@ -3793,7 +3821,7 @@ export default function Home() {
           promptChars: (prompt || display).length,
           responseChars: 0,
           thinkingChars: 0,
-          latencyMs: Date.now() - new Date(startIso).getTime(),
+          latencyMs: durationBetween(startIso, endIso) ?? 0,
           ttftMs: null,
           answerTtftMs: null,
           promptTokens: null,
@@ -4057,7 +4085,7 @@ export default function Home() {
           promptChars: (prompt || display).length,
           responseChars: 0,
           thinkingChars: 0,
-          latencyMs: Date.now() - new Date(startIso).getTime(),
+          latencyMs: durationBetween(startIso, endIso) ?? 0,
           ttftMs: null,
           answerTtftMs: null,
           promptTokens: null,
@@ -4146,21 +4174,6 @@ export default function Home() {
               loaded: undefined as boolean | undefined,
             }))
           : cachedDetails;
-
-    const fallbackOptions: ModelRow[] = [];
-    if (details.length === 0) {
-      if (source.model) {
-        fallbackOptions.push({ id: source.model });
-      }
-      const def = PROVIDER_META[source.provider].defaultModel;
-      if (def && !fallbackOptions.some((o) => o.id === def)) {
-        fallbackOptions.push({ id: def });
-      }
-      if (fallbackOptions.length === 0) {
-        fallbackOptions.push({ id: "" });
-      }
-    }
-    const selectOptions = details.length > 0 ? details : fallbackOptions;
 
     return (
       <div

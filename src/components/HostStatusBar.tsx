@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { HostPublicStatus } from "@/lib/hostConfig";
 import styles from "./HostStatusBar.module.css";
 
@@ -10,23 +10,28 @@ export function HostStatusBar() {
   const [status, setStatus] = useState<Status | null>(null);
   const [err, setErr] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch("/api/status", { cache: "no-store" });
-      const json = (await res.json()) as Status;
-      if (!res.ok) throw new Error("status failed");
-      setStatus(json);
-      setErr("");
-    } catch {
-      setErr("host status unavailable");
-    }
-  }, []);
-
   useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/status", { cache: "no-store" });
+        const json = (await res.json()) as Status;
+        if (!res.ok) throw new Error("status failed");
+        if (!cancelled) {
+          setStatus(json);
+          setErr("");
+        }
+      } catch {
+        if (!cancelled) setErr("host status unavailable");
+      }
+    };
     void load();
     const t = setInterval(() => void load(), 8000);
-    return () => clearInterval(t);
-  }, [load]);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, []);
 
   if (err && !status) {
     return (

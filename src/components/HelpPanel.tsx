@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useEffect,
   useId,
   useRef,
   useState,
@@ -387,7 +386,12 @@ type Props = {
   onClientNameChange: (name: string) => void;
 };
 
-export function HelpPanel({
+export function HelpPanel(props: Props) {
+  if (!props.open) return null;
+  return <HelpPanelInner {...props} />;
+}
+
+function HelpPanelInner({
   open,
   onClose,
   clientName,
@@ -399,15 +403,6 @@ export function HelpPanel({
   const [draftName, setDraftName] = useState(clientName);
 
   useDialog({ open, onClose, containerRef: panelRef });
-
-  useEffect(() => {
-    if (open) {
-      setDraftName(clientName);
-      setActive("start");
-    }
-  }, [open, clientName]);
-
-  if (!open) return null;
 
   const section = SECTIONS.find((s) => s.id === active) || SECTIONS[0];
 

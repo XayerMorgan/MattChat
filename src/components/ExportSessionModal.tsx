@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useDialog } from "@/lib/useDialog";
 import {
   defaultChatFilename,
@@ -27,7 +27,12 @@ export type ExportSessionModalProps = {
   }) => void;
 };
 
-export function ExportSessionModal({
+export function ExportSessionModal(props: ExportSessionModalProps) {
+  if (!props.open) return null;
+  return <ExportSessionModalInner {...props} />;
+}
+
+function ExportSessionModalInner({
   open,
   mode,
   sessionId,
@@ -48,24 +53,12 @@ export function ExportSessionModal({
   const [csvFilename, setCsvFilename] = useState(defaults.csv);
   const [chatFilename, setChatFilename] = useState(defaults.chat);
   const [saveMetrics, setSaveMetrics] = useState(metricsCount > 0);
-  const [saveChat, setSaveChat] = useState(false);
+  const [saveChat, setSaveChat] = useState(messagesCount > 0);
   const [sessionNote, setSessionNote] = useState("");
   const [abQualityNote, setAbQualityNote] = useState("");
 
-  useEffect(() => {
-    if (!open) return;
-    setCsvFilename(defaults.csv);
-    setChatFilename(defaults.chat);
-    setSaveMetrics(metricsCount > 0);
-    setSaveChat(mode === "export" ? messagesCount > 0 : messagesCount > 0);
-    setSessionNote("");
-    setAbQualityNote("");
-  }, [open, defaults, metricsCount, messagesCount, mode]);
-
   const modalRef = useRef<HTMLDivElement>(null);
   useDialog({ open, onClose: onCancel, containerRef: modalRef });
-
-  if (!open) return null;
 
   const canSave =
     (saveMetrics && metricsCount > 0) || (saveChat && messagesCount > 0);
