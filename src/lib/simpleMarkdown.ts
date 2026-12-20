@@ -21,6 +21,7 @@ function inlineFormat(raw: string): string {
   s = s.replace(/___([^_]+)___/g, "<strong><em>$1</em></strong>");
   s = s.replace(/__([^_]+)__/g, "<strong>$1</strong>");
   s = s.replace(/_([^_]+)_/g, "<em>$1</em>");
+  s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
   s = s.replace(
     /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
     '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
@@ -103,7 +104,7 @@ export function markdownToHtml(md: string): string {
   while (i < lines.length) {
     const line = lines[i];
 
-    const fence = line.match(/^```(\w*)\s*$/);
+    const fence = line.match(/^\s*```([^\s`]*)(?:\s+.*)?$/);
     if (fence) {
       if (inCode) {
         out.push(
@@ -115,7 +116,7 @@ export function markdownToHtml(md: string): string {
       } else {
         closeLists();
         inCode = true;
-        codeLang = fence[1] || "";
+        codeLang = (fence[1] || "").replace(/[^a-zA-Z0-9_+#.-]/g, "");
       }
       i++;
       continue;
@@ -232,9 +233,11 @@ export function sanitizeHtml(html: string): string {
   let s = html || "";
   s = s.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
   s = s.replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, "");
-  s = s.replace(/<\/?(iframe|object|embed|link|meta|base|form)\b[^>]*>/gi, "");
-  s = s.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-  s = s.replace(/javascript:/gi, "");
+  s = s.replace(/<svg\b[^<]*(?:(?!<\/svg>)<[^<]*)*<\/svg>/gi, "");
+  s = s.replace(/<\/?(iframe|object|embed|link|meta|base|form|svg|math)\b[^>]*>/gi, "");
+  s = s.replace(/[\s/]+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  s = s.replace(/[\s/]+srcdoc\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  s = s.replace(/(?:javascript|vbscript):/gi, "");
   s = s.replace(/data:text\/html/gi, "data:text/plain");
   return s;
 }

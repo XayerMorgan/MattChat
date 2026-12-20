@@ -15,6 +15,7 @@ import {
 } from "@/lib/providers";
 import {
   computeBenchHighlights,
+  computeBenchLeaderboard,
   findDuplicateBenchSlots,
   fmtBenchMs,
   fmtBenchTok,
@@ -56,6 +57,7 @@ type Props = {
   onRetrySlot: (runId: string, slotIndex: number) => void;
   onExportRun: (runId: string) => void;
   onExportCsv: (runId: string) => void;
+  onExportAllCsv: () => void;
   onCopyRun: (runId: string) => Promise<boolean>;
   onDeleteRun: (runId: string) => void;
   onClearRuns: () => void;
@@ -96,6 +98,7 @@ export function MultiBenchPanel(props: Props) {
     onRetrySlot,
     onExportRun,
     onExportCsv,
+    onExportAllCsv,
     onCopyRun,
     onDeleteRun,
     onClearRuns,
@@ -178,6 +181,7 @@ export function MultiBenchPanel(props: Props) {
   const latestRun = runs[runs.length - 1];
   const duplicateModels = findDuplicateBenchSlots(slots);
   const orderedRuns = [...runs].reverse();
+  const leaderboard = runs.length >= 2 ? computeBenchLeaderboard(runs) : [];
 
   return (
     <div className={styles.root}>
@@ -594,6 +598,85 @@ export function MultiBenchPanel(props: Props) {
             ))}
           </div>
         </div>
+      )}
+
+      {/* ── Cross-Run Model Leaderboard (appears automatically with 2+ runs) ── */}
+      {leaderboard.length > 0 && (
+        <section className={styles.leaderboardCard} aria-label="Cross-Run Model Leaderboard">
+          <div className={styles.leaderboardHead}>
+            <div className={styles.setupTitleWrap}>
+              <span className={styles.serialBadge}>Leaderboard · {runs.length} Runs</span>
+              <div>
+                <div className={styles.setupTitle}>Cross-Run Model Leaderboard</div>
+                <div className={styles.setupSub}>
+                  Aggregated across all {runs.length} saved benchmark runs · ranked by Judge Score, Wins, Pass Rate &amp; Throughput
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className={styles.smallBtn}
+              disabled={running}
+              onClick={onExportAllCsv}
+              title="Export telemetry from all saved benchmark runs into one CSV file"
+            >
+              <Icon name="download" size={13} />
+              <span>Export All CSV</span>
+            </button>
+          </div>
+          <div className={styles.tableWrap}>
+            <table className={styles.compTable} aria-label="Cross-run aggregated model metrics">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Model</th>
+                  <th>Judge Avg</th>
+                  <th>Wins</th>
+                  <th>Pass Rate</th>
+                  <th>Avg Time</th>
+                  <th>Avg TTFT</th>
+                  <th>Avg Speed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {leaderboard.map((row, idx) => (
+                  <tr key={row.key}>
+                    <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700 }}>
+                      {idx === 0 ? "★ #1" : `#${idx + 1}`}
+                    </td>
+                    <td>
+                      <div className={styles.modelCell}>
+                        <span className={styles.modelCellName}>{row.displayName}</span>
+                        <div className={styles.badgeRow}>
+                          <span className={styles.provPill}>
+                            {PROVIDER_META[row.provider]?.shortName || row.provider}
+                          </span>
+                          <span className={styles.provPill}>
+                            {row.completed}/{row.runs} runs
+                          </span>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      {row.avgJudgePct != null ? (
+                        <span className={`${styles.hlBadge} ${idx === 0 ? styles.hlBadgeGreen : styles.hlBadgeBlue}`}>
+                          {row.avgJudgePct.toFixed(1)}%
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td>{row.judgeWins > 0 ? `${row.judgeWins} 🏆` : "—"}</td>
+                    <td>{row.passRate}%</td>
+                    <td>{fmtBenchMs(row.avgLatencyMs)}</td>
+                    <td>{fmtBenchMs(row.avgTtftMs)}</td>
+                    <td>{fmtBenchTps(row.avgTps)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       {/* ── Completed & Active Benchmark Runs (newest first) ── */}

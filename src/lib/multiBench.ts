@@ -749,5 +749,184 @@ export function findDuplicateBenchSlots(slots: BenchSlot[]): string[] {
   return Array.from(dupes);
 }
 
+export type BenchLeaderboardRow = {
+  key: string;
+  provider: ProviderId;
+  model: string;
+  displayName: string;
+  runs: number;
+  completed: number;
+  passRate: number;
+  avgLatencyMs: number | null;
+  avgTtftMs: number | null;
+  avgTps: number | null;
+  avgWords: number | null;
+  judgeWins: number;
+  judgeScoresCount: number;
+  avgJudgePct: number | null;
+};
+
+function normalizeModelMatchKey(name: string): string {
+  return (displayModelName(name) || name || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+/**
+ * Aggregate telemetry and AI Quality Judge scores across multiple Multi-Model runs
+ * into a ranked cross-run leaderboard.
+ */
+export function computeBenchLeaderboard(runs: BenchRun[]): BenchLeaderboardRow[] {
+  if (!Array.isArray(runs) || !runs.length) return [];
+
+  type Acc = {
+    key: string;
+    provider: ProviderId;
+    model: string;
+    displayName: string;
+    runs: number;
+    completed: number;
+    latencySum: number;
+    latencyCount: number;
+    ttftSum: number;
+    ttftCount: number;
+    tpsSum: number;
+    tpsCount: number;
+    wordsSum: number;
+    wordsCount: number;
+    judgeWins: number;
+    judgePctSum: number;
+    judgeScoresCount: number;
+  };
+
+  const map = new Map<string, Acc>();
+
+  for (const run of runs) {
+    if (!run || !Array.isArray(run.results)) continue;
+    const judgeSummary =
+      run.judge?.status === "done" ? parseBenchJudgeSummary(run.judge.content) : null;
+    const topNorm = judgeSummary ? normalizeModelMatchKey(judgeSummary.topModel) : "";
+
+    for (const r of run.results) {
+      const modelId = (r.model || "").trim();
+      if (!modelId) continue;
+      const key = `${r.provider}::${modelId}`;
+      let acc = map.get(key);
+      if (!acc) {
+        acc = {
+          key,
+          provider: r.provider,
+          model: modelId,
+          displayName: displayModelName(modelId) || modelId,
+          runs: 0,
+          completed: 0,
+          latencySum: 0,
+          latencyCount: 0,
+          ttftSum: 0,
+          ttftCount: 0,
+          tpsSum: 0,
+          tpsCount: 0,
+          wordsSum: 0,
+          wordsCount: 0,
+          judgeWins: 0,
+          judgePctSum: 0,
+          judgeScoresCount: 0,
+        };
+        map.set(key, acc);
+      }
+
+      acc.runs += 1;
+      if (r.status === "done" && !r.error) {
+        acc.completed += 1;
+        if (r.latencyMs != null && Number.isFinite(r.latencyMs) && r.latencyMs > 0) {
+          acc.latencySum += r.latencyMs;
+          acc.latencyCount += 1;
+        }
+        const ttft = r.answerTtftMs ?? r.ttftMs;
+        if (ttft != null && Number.isFinite(ttft) && ttft > 0) {
+          acc.ttftSum += ttft;
+          acc.ttftCount += 1;
+        }
+        if (r.tokensPerSec != null && Number.isFinite(r.tokensPerSec) && r.tokensPerSec > 0) {
+          acc.tpsSum += r.tokensPerSec;
+          acc.tpsCount += 1;
+        }
+        if (r.wordCount > 0) {
+          acc.wordsSum += r.wordCount;
+          acc.wordsCount += 1;
+        }
+      }
+
+      if (judgeSummary) {
+        const myNorm = normalizeModelMatchKey(modelId);
+        if (myNorm) {
+          const matchedRow = judgeSummary.rows.find((row) => {
+            const rowNorm = normalizeModelMatchKey(row.model);
+            return rowNorm === myNorm || rowNorm.includes(myNorm) || myNorm.includes(rowNorm);
+          });
+          if (matchedRow && matchedRow.maxScore > 0) {
+            acc.judgePctSum += (matchedRow.overall / matchedRow.maxScore) * 100;
+            acc.judgeScoresCount += 1;
+          }
+          if (topNorm && (topNorm === myNorm || topNorm.includes(myNorm) || myNorm.includes(topNorm))) {
+            acc.judgeWins += 1;
+          }
+        }
+      }
+    }
+  }
+
+  const rows: BenchLeaderboardRow[] = Array.from(map.values()).map((a) => ({
+    key: a.key,
+    provider: a.provider,
+    model: a.model,
+    displayName: a.displayName,
+    runs: a.runs,
+    completed: a.completed,
+    passRate: a.runs > 0 ? Math.round((a.completed / a.runs) * 100) : 0,
+    avgLatencyMs: a.latencyCount > 0 ? a.latencySum / a.latencyCount : null,
+    avgTtftMs: a.ttftCount > 0 ? a.ttftSum / a.ttftCount : null,
+    avgTps: a.tpsCount > 0 ? a.tpsSum / a.tpsCount : null,
+    avgWords: a.wordsCount > 0 ? Math.round(a.wordsSum / a.wordsCount) : null,
+    judgeWins: a.judgeWins,
+    judgeScoresCount: a.judgeScoresCount,
+    avgJudgePct:
+      a.judgeScoresCount > 0 ? Math.round((a.judgePctSum / a.judgeScoresCount) * 10) / 10 : null,
+  }));
+
+  // Rank: avg Judge % desc → Judge wins desc → pass rate desc → avg tok/s desc → avg latency asc
+  return rows.sort((a, b) => {
+    const aJudge = a.avgJudgePct ?? -1;
+    const bJudge = b.avgJudgePct ?? -1;
+    if (bJudge !== aJudge) return bJudge - aJudge;
+    if (b.judgeWins !== a.judgeWins) return b.judgeWins - a.judgeWins;
+    if (b.passRate !== a.passRate) return b.passRate - a.passRate;
+    const aTps = a.avgTps ?? -1;
+    const bTps = b.avgTps ?? -1;
+    if (bTps !== aTps) return bTps - aTps;
+    const aLat = a.avgLatencyMs ?? Infinity;
+    const bLat = b.avgLatencyMs ?? Infinity;
+    return aLat - bLat;
+  });
+}
+
+/**
+ * Combine multiple benchmark runs into a single RFC-4180 CSV export.
+ */
+export function buildAllBenchRunsCsv(runs: BenchRun[]): string {
+  if (!Array.isArray(runs) || !runs.length) return "";
+  const chunks: string[] = [];
+  for (let i = 0; i < runs.length; i++) {
+    const csv = buildBenchTelemetryCsv(runs[i]);
+    const lines = csv.trimEnd().split("\r\n");
+    if (i === 0) {
+      chunks.push(...lines);
+    } else {
+      chunks.push(...lines.slice(1));
+    }
+  }
+  return chunks.join("\r\n") + "\r\n";
+}
+
 
 

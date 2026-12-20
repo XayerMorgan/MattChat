@@ -69,6 +69,7 @@ import { BridgeShell, type BridgeMessage } from "@/components/BridgeShell";
 import { MultiBenchPanel } from "@/components/MultiBenchPanel";
 import {
   BENCH_STORAGE_KEY,
+  buildAllBenchRunsCsv,
   buildBenchComparativeMarkdown,
   buildBenchJudgeMessages,
   buildBenchTelemetryCsv,
@@ -3594,6 +3595,21 @@ export default function Home() {
     setStatus("Multi-Model Telemetry CSV downloaded.");
   }, []);
 
+  const exportAllBenchCsv = useCallback(() => {
+    const runsList = benchRunsRef.current;
+    if (!runsList.length) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const csv = buildAllBenchRunsCsv(runsList);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `mattchat-all-benchmarks-${stamp}.csv`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus(`Exported ${runsList.length} benchmark runs to CSV.`);
+  }, []);
+
   const copyBenchRun = useCallback(async (runId: string): Promise<boolean> => {
     const target = benchRunsRef.current.find((r) => r.id === runId);
     if (!target) return false;
@@ -5067,6 +5083,7 @@ export default function Home() {
       onRetrySlot={(id, idx) => void retryBenchSlot(id, idx)}
       onExportRun={exportBenchRun}
       onExportCsv={exportBenchCsv}
+      onExportAllCsv={exportAllBenchCsv}
       onCopyRun={copyBenchRun}
       onDeleteRun={deleteBenchRun}
       onClearRuns={resetAllChats}

@@ -1,12 +1,16 @@
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
+import { APP_VERSION } from "../src/lib/appMeta";
 import {
   MAX_PERSISTED_BENCH_RUNS,
+  buildAllBenchRunsCsv,
   buildBenchComparativeMarkdown,
   buildBenchJudgeMessages,
   buildBenchTelemetryCsv,
   computeBenchHighlights,
+  computeBenchLeaderboard,
   countWords,
   deserializeBenchState,
   findDuplicateBenchSlots,
@@ -19,6 +23,7 @@ import {
   normalizeOpenAIBaseUrl,
   pickBestModel,
 } from "../src/lib/providers";
+import { markdownToHtml, sanitizeHtml } from "../src/lib/simpleMarkdown";
 import { ThinkingSplitter } from "../src/lib/thinking";
 import { computeSpeedBasis, parseRefereeWinner } from "../src/lib/debate";
 
@@ -277,5 +282,93 @@ describe("multiBench duplicate detection & debate helpers", () => {
     assert.equal(parseRefereeWinner("**Winner:** Session B (`qwen3.8`)"), "b");
     assert.equal(parseRefereeWinner("Winner: Tie"), "tie");
     assert.equal(parseRefereeWinner("No verdict yet"), undefined);
+  });
+});
+
+describe("simpleMarkdown & XSS sanitization", () => {
+  it("renders non-alphanumeric fenced code blocks (c++, shell-script) and strikethrough", () => {
+    const md = [
+      "Check ~~old~~ **new** code:",
+      "```c++ title=\"demo.cpp\"",
+      "int main() { return 0; }",
+      "```",
+    ].join("\n");
+    const html = markdownToHtml(md);
+    assert.match(html, /<del>old<\/del>/);
+    assert.match(html, /<pre class="md-code"><code class="language-c\+\+">/);
+    assert.match(html, /int main\(\)/);
+  });
+
+  it("strips svg, math, srcdoc, vbscript, and slash-separated event handlers", () => {
+    const hostile =
+      '<svg/onload="alert(1)"><script>evil()</script><img src=x/onerror=alert(2)><a href="vbscript:msgbox(1)">bad</a><div srcdoc="<b>x</b>">ok</div>';
+    const clean = sanitizeHtml(hostile);
+    assert.doesNotMatch(clean, /<svg/i);
+    assert.doesNotMatch(clean, /<script/i);
+    assert.doesNotMatch(clean, /onerror/i);
+    assert.doesNotMatch(clean, /onload/i);
+    assert.doesNotMatch(clean, /vbscript:/i);
+    assert.doesNotMatch(clean, /srcdoc/i);
+    assert.match(clean, />ok</);
+  });
+});
+
+describe("cross-run leaderboard, all-runs CSV, and version QC", () => {
+  it("aggregates multiple runs into a ranked leaderboard and exports combined CSV", () => {
+    const run1: BenchRun = {
+      id: "r1",
+      prompt: "Prompt 1",
+      startedIso: "2026-12-20T12:00:00.000Z",
+      fastMode: false,
+      results: [
+        makeResult({ slotId: "s1", model: "gemma-3-27b", latencyMs: 2000, tokensPerSec: 80 }),
+        makeResult({ slotId: "s2", model: "qwen3.8-27b", latencyMs: 4000, tokensPerSec: 55 }),
+      ],
+      judge: {
+        provider: "lmstudio",
+        model: "judge-1",
+        label: "judge-1",
+        status: "done",
+        content: [
+          "| Model | Total Time | Speed | Overall |",
+          "|---|---|---|---|",
+          "| `gemma-3-27b` | 2s | 80 | 32/40 |",
+          "| `qwen3.8-27b` | 4s | 55 | 38/40 |",
+        ].join("\n"),
+        thinking: "",
+      },
+    };
+    const run2: BenchRun = {
+      id: "r2",
+      prompt: "Prompt 2",
+      startedIso: "2026-12-20T12:05:00.000Z",
+      fastMode: true,
+      results: [
+        makeResult({ slotId: "s1", model: "gemma-3-27b", latencyMs: 3000, tokensPerSec: 70 }),
+        makeResult({ slotId: "s2", model: "qwen3.8-27b", status: "error", error: "Timeout", latencyMs: 0, tokensPerSec: null }),
+      ],
+    };
+
+    assert.deepEqual(computeBenchLeaderboard([]), []);
+    const board = computeBenchLeaderboard([run1, run2]);
+    assert.equal(board.length, 2);
+    assert.equal(board[0].model, "qwen3.8-27b");
+    assert.equal(board[0].judgeWins, 1);
+    assert.equal(board[0].avgJudgePct, 95);
+    assert.equal(board[0].passRate, 50);
+    assert.equal(board[1].model, "gemma-3-27b");
+    assert.equal(board[1].passRate, 100);
+    assert.equal(board[1].avgLatencyMs, 2500);
+
+    const allCsv = buildAllBenchRunsCsv([run1, run2]);
+    const lines = allCsv.trim().split("\r\n");
+    assert.equal(lines.length, 5); // 1 header + 4 rows across 2 runs
+    assert.equal(buildAllBenchRunsCsv([]), "");
+  });
+
+  it("keeps APP_VERSION in sync with package.json for Git/build QC", () => {
+    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+    assert.equal(APP_VERSION, pkg.version);
+    assert.match(APP_VERSION, /^\d+\.\d+\.\d+$/);
   });
 });

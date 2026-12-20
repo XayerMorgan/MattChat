@@ -770,3 +770,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+.leaderboardCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 15px 18px;
+  border-radius: 16px;
+  background: color-mix(in oklch, var(--bg-surface, #1d1c1b) 88%, var(--accent-soft));
+  border: 1px solid color-mix(in oklch, var(--accent) 42%, var(--border));
+}
+
+.leaderboardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
