@@ -4,7 +4,7 @@
   <img src="public/social-preview.jpg" alt="MattChat" width="720" />
 </p>
 
-Local web chat client for a **shared LM Studio server** (and optional cloud APIs), with side-by-side **A/B testing**.
+Local web chat client for a **shared LM Studio server** (and optional cloud APIs), with side-by-side **A/B testing**, **Debate**, and **Multi-Model Serial Evaluation** with an **AI Quality Judge**.
 
 ## How this is meant to work
 
@@ -170,11 +170,21 @@ curl -s -o /dev/null -w "%{http_code}\n" http://lmstudio.example.com:1234/v1/mod
 
 ## Features (short)
 
-- Single chat or A/B side-by-side
+- **Single**, **Compare A·B**, **Debate**, and **Multi-Model Serial** modes (LCARS Bridge + Classic layouts)
+- **Multi-Model Serial Evaluation** — ask one question to 2–6 models (default 4, one-click Fill 4 / Fill 5) running strictly in serial so LM Studio swaps weights cleanly without VRAM contention
+- **Comparative Telemetry Matrix & AI Quality Judge** — compares total time, TTFT, tok/s, thinking tokens, output tokens, and word count, then scores every model on Time & Efficiency, Level of Thinking, Output Quality, and Comprehensiveness
+- **One-click Export & Reset All** — download consolidated Comparative Reports (`.md`) or session metrics (`.csv`), and clear all chats/runs in one click
 - Streaming + TTFT / duration timing
 - LM Studio local or remote; optional xAI / OpenAI / Gemini / custom
 - Attachments (PDF, DOCX, text, images, audio, video)
-- Fast mode (less thinking budget on reasoning models)
+- Fast mode vs. Thinking mode (full chain-of-thought capture on reasoning models)
+
+### Multi-Model Serial Evaluation (4–5+ Models)
+
+1. Open **`04 MULTI-MODEL`** on the LCARS rail (or **Multi-Model** in Classic).
+2. Click **Scan LM Studio** and use **Fill 4** / **Fill 5** (or pick models per slot, including mixed cloud/local providers).
+3. Choose a **Quality Judge** model and optionally enable **Thinking Mode** to capture reasoning traces.
+4. Send one prompt — MattChat runs each model in serial, builds a comparative telemetry table + 2×2 / Full Width / Tabbed comparison view, runs the AI Quality Judge scorecard, and lets you export the full **Comparative Report .md**.
 
 ---
 

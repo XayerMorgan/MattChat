@@ -67,6 +67,15 @@ import {
 } from "@/components/AttachmentPreview";
 import { CopyBox } from "@/components/CopyBox";
 import { BridgeShell, type BridgeMessage } from "@/components/BridgeShell";
+import { MultiBenchPanel } from "@/components/MultiBenchPanel";
+import {
+  buildBenchComparativeMarkdown,
+  buildBenchJudgeMessages,
+  countWords,
+  type BenchRun,
+  type BenchSlot,
+  type BenchSlotResult,
+} from "@/lib/multiBench";
 import { ErrorCard } from "@/components/ErrorCard";
 import { Icon } from "@/components/Icon";
 import { HelpButton, HelpPanel } from "@/components/HelpPanel";
@@ -84,7 +93,7 @@ import {
   tokensPerSecond,
 } from "@/lib/tokens";
 
-type Mode = "single" | "ab" | "autopilot";
+type Mode = "single" | "ab" | "autopilot" | "bench";
 type ConnState = "idle" | "loading" | "ok" | "error";
 
 type UiMessage =
@@ -372,6 +381,28 @@ export default function Home() {
   const [refereeRunning, setRefereeRunning] = useState(false);
   const [refereeScanning, setRefereeScanning] = useState(false);
   const [refereeScanNote, setRefereeScanNote] = useState("");
+  const [benchSlots, setBenchSlots] = useState<BenchSlot[]>(() => [
+    { id: "bench-1", provider: "lmstudio", model: "", baseUrl: "" },
+    { id: "bench-2", provider: "lmstudio", model: "", baseUrl: "" },
+    { id: "bench-3", provider: "lmstudio", model: "", baseUrl: "" },
+    { id: "bench-4", provider: "lmstudio", model: "", baseUrl: "" },
+  ]);
+  const [benchJudgeSource, setBenchJudgeSource] = useState<SourceConfig>(() => ({
+    ...defaultSource("lmstudio"),
+    enableThinking: true,
+    maxTokens: FAST_DEFAULTS.thinkingMaxTokens,
+  }));
+  const [benchJudgeCriteria, setBenchJudgeCriteria] = useState("");
+  const [benchAutoJudge, setBenchAutoJudge] = useState(true);
+  const [benchRuns, setBenchRuns] = useState<BenchRun[]>([]);
+  const benchRunsRef = useRef<BenchRun[]>([]);
+  useEffect(() => {
+    benchRunsRef.current = benchRuns;
+  }, [benchRuns]);
+  const [benchRunning, setBenchRunning] = useState(false);
+  const [benchActiveIndex, setBenchActiveIndex] = useState(0);
+  const [benchJudgeRunning, setBenchJudgeRunning] = useState(false);
+  const benchAbortRef = useRef(false);
   const autopilotAbortRef = useRef(false);
   const autoJudgePendingRef = useRef(false);
   const messagesRef = useRef(messages);
@@ -1328,6 +1359,7 @@ export default function Home() {
 
     if (opts.clearAfter) {
       setMessages([]);
+      setBenchRuns([]);
       setHistory([]);
       setAttachments([]);
       setInput("");
@@ -1385,6 +1417,13 @@ export default function Home() {
     const hasText = input.trim().length > 0;
     const hasFiles = attachments.some((a) => !a.error);
     if (!hasText && !hasFiles) return false;
+    if (mode === "bench") {
+      if (benchRunning || benchJudgeRunning) return false;
+      const validSlots = benchSlots.filter(
+        (s) => isLmStudio(s.provider) || s.model.trim().length > 0
+      );
+      return validSlots.length >= 2;
+    }
     // LM Studio: empty model is ok — server pins to whatever is already loaded.
     // Other providers need an explicit model id.
     if (!isLmStudio(sourceA.provider) && !sourceA.model.trim()) return false;
@@ -1406,6 +1445,9 @@ export default function Home() {
     sourceB.model,
     sourceB.provider,
     mode,
+    benchRunning,
+    benchJudgeRunning,
+    benchSlots,
   ]);
 
   /**
@@ -1444,17 +1486,42 @@ export default function Home() {
     setStatus("Debate stopped — judging completed rounds…");
   }, []);
 
+  const resetAllChats = useCallback(() => {
+    benchAbortRef.current = true;
+    autopilotAbortRef.current = true;
+    abortRef.current?.abort();
+    setBusy(false);
+    busyRef.current = false;
+    setAutopilotRunning(false);
+    setAutopilotProgress(null);
+    setBenchRunning(false);
+    setBenchJudgeRunning(false);
+    setLiveGen(null);
+    setMessages([]);
+    setBenchRuns([]);
+    setHistory([]);
+    setAttachments([]);
+    setInput("");
+    setSessionMetrics([]);
+    setStatus("All chats and multi-model runs cleared.");
+  }, []);
+
   const stopCurrentRun = useCallback(() => {
     if (autopilotRunning) {
       stopAutopilot();
       return;
     }
+    if (benchRunning || benchJudgeRunning) {
+      benchAbortRef.current = true;
+    }
     abortRef.current?.abort();
     setBusy(false);
     busyRef.current = false;
+    setBenchRunning(false);
+    setBenchJudgeRunning(false);
     setLiveGen(null);
     setStatus("Stopped");
-  }, [autopilotRunning, stopAutopilot]);
+  }, [autopilotRunning, stopAutopilot, benchRunning, benchJudgeRunning]);
 
   useEffect(() => {
     if (!busy && !autopilotRunning) return;
@@ -2551,6 +2618,596 @@ export default function Home() {
     }
   };
 
+  // Auto-populate empty Multi-Model LM Studio slots & judge when LM Studio catalog is scanned
+  useEffect(() => {
+    const lmModels = runtimeA.modelDetails;
+    if (!lmModels.length) return;
+    setBenchSlots((prev) => {
+      const hasEmpty = prev.some((s) => s.provider === "lmstudio" && !s.model.trim());
+      if (!hasEmpty) return prev;
+      let cursor = 0;
+      const used = new Set(prev.map((s) => s.model).filter(Boolean));
+      return prev.map((s) => {
+        if (s.provider !== "lmstudio" || s.model.trim()) return s;
+        while (cursor < lmModels.length && used.has(lmModels[cursor].id)) {
+          cursor += 1;
+        }
+        const pick = lmModels[cursor]?.id || lmModels[0]?.id || "";
+        if (pick) used.add(pick);
+        return {
+          ...s,
+          model: pick,
+          baseUrl: s.baseUrl || sourceA.baseUrl || lmStudioDefaultBaseUrl,
+        };
+      });
+    });
+    setBenchJudgeSource((prev) => {
+      if (prev.provider !== "lmstudio" || prev.model.trim()) return prev;
+      const loaded = lmModels.find((m) => m.loaded)?.id || lmModels[0]?.id || "";
+      return loaded
+        ? {
+            ...prev,
+            model: loaded,
+            baseUrl: prev.baseUrl || sourceA.baseUrl || lmStudioDefaultBaseUrl,
+          }
+        : prev;
+    });
+  }, [runtimeA.modelDetails, sourceA.baseUrl, lmStudioDefaultBaseUrl]);
+
+  const scanBenchProvider = useCallback(
+    async (provider: ProviderId, baseUrl?: string) => {
+      try {
+        const res = await fetch("/api/models", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...mattchatHeaders(),
+          },
+          body: JSON.stringify({ provider, baseUrl: baseUrl || undefined }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          models?: string[];
+          modelDetails?: Array<{ id: string; loaded?: boolean }>;
+        };
+        if (!res.ok || json.ok === false) return;
+        const details: ModelRow[] = Array.isArray(json.modelDetails)
+          ? json.modelDetails.map((m) => ({
+              id: m.id,
+              loaded: typeof m.loaded === "boolean" ? m.loaded : undefined,
+            }))
+          : (json.models || []).map((id) => ({ id }));
+        if (details.length) {
+          setCatalogCache((prev) => ({ ...prev, [provider]: details }));
+        }
+      } catch {
+        /* ignore */
+      }
+    },
+    []
+  );
+
+  const runBenchJudge = useCallback(
+    async (runId: string) => {
+      const target = benchRunsRef.current.find((r) => r.id === runId);
+      if (!target) return;
+      const completed = target.results.filter(
+        (r) => r.status === "done" && r.text.trim()
+      );
+      if (!completed.length) {
+        setStatus("At least one model must finish before running the Quality Judge.");
+        return;
+      }
+
+      const judgeCfg: SourceConfig = {
+        ...benchJudgeSource,
+        baseUrl:
+          benchJudgeSource.provider === "lmstudio"
+            ? sourceA.baseUrl || lmStudioDefaultBaseUrl
+            : benchJudgeSource.baseUrl,
+        enableThinking: !fastMode,
+        maxTokens: Math.max(
+          benchJudgeSource.maxTokens ?? FAST_DEFAULTS.thinkingMaxTokens,
+          4096
+        ),
+        allowModelLoad:
+          benchJudgeSource.provider === "lmstudio" &&
+          Boolean(benchJudgeSource.model.trim()),
+      };
+
+      const judgeLabel = sourceLabel(
+        judgeCfg.provider,
+        judgeCfg.model || runtimeA.defaultModelId || "Judge"
+      );
+      const startedIso = nowIso();
+      const t0 = Date.now();
+
+      setBenchJudgeRunning(true);
+      setBusy(true);
+      busyRef.current = true;
+      genStartMsRef.current = t0;
+      liveLastUiMsRef.current = 0;
+
+      setBenchRuns((prev) =>
+        prev.map((r) =>
+          r.id === runId
+            ? {
+                ...r,
+                judge: {
+                  provider: judgeCfg.provider,
+                  model: judgeCfg.model,
+                  label: judgeLabel,
+                  criteria: benchJudgeCriteria.trim() || undefined,
+                  status: "running",
+                  content: "",
+                  thinking: "",
+                  thinkingActive: false,
+                  timing: { startIso: startedIso },
+                },
+              }
+            : r
+        )
+      );
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      try {
+        const judgeMsgs = buildBenchJudgeMessages(target, benchJudgeCriteria);
+        const res = await streamChatComplete({
+          source: judgeCfg,
+          messages: judgeMsgs,
+          signal: controller.signal,
+          onMeta: (meta) => {
+            setBenchRuns((prev) =>
+              prev.map((r) =>
+                r.id === runId && r.judge
+                  ? { ...r, judge: { ...r.judge, model: meta.model, label: meta.label } }
+                  : r
+              )
+            );
+          },
+          onThinking: (_chunk, full) => {
+            setBenchRuns((prev) =>
+              prev.map((r) =>
+                r.id === runId && r.judge
+                  ? { ...r, judge: { ...r.judge, thinking: full, thinkingActive: true } }
+                  : r
+              )
+            );
+            pushLiveGen({ label: `Judge · ${shortModel(judgeCfg.model)}`, thinking: full });
+          },
+          onDelta: (_chunk, full) => {
+            setBenchRuns((prev) =>
+              prev.map((r) =>
+                r.id === runId && r.judge
+                  ? { ...r, judge: { ...r.judge, content: full, thinkingActive: false } }
+                  : r
+              )
+            );
+            pushLiveGen({ label: `Judge · ${shortModel(judgeCfg.model)}`, content: full });
+          },
+        });
+
+        const endIso = nowIso();
+        const dur = res.latencyMs ?? Date.now() - t0;
+        const timing: TimingStamp = {
+          startIso: startedIso,
+          endIso,
+          durationMs: dur,
+          ttftMs: res.ttftMs ?? null,
+          answerTtftMs: res.answerTtftMs ?? null,
+        };
+
+        setBenchRuns((prev) =>
+          prev.map((r) =>
+            r.id === runId && r.judge
+              ? {
+                  ...r,
+                  judge: {
+                    ...r.judge,
+                    model: res.meta?.model || r.judge.model,
+                    label: res.meta?.label || r.judge.label,
+                    status: res.error ? "error" : "done",
+                    content: res.text || r.judge.content,
+                    thinking: res.thinking || r.judge.thinking,
+                    thinkingActive: false,
+                    error: res.error,
+                    timing,
+                  },
+                }
+              : r
+          )
+        );
+        setStatus(
+          res.error
+            ? `Quality Judge error: ${res.error}`
+            : `Quality Judge finished in ${formatMs(dur)}.`
+        );
+      } catch (err) {
+        const msg =
+          controller.signal.aborted
+            ? "Stopped by user"
+            : err instanceof Error
+              ? err.message
+              : String(err);
+        setBenchRuns((prev) =>
+          prev.map((r) =>
+            r.id === runId && r.judge
+              ? {
+                  ...r,
+                  judge: {
+                    ...r.judge,
+                    status: "error",
+                    thinkingActive: false,
+                    error: msg,
+                  },
+                }
+              : r
+          )
+        );
+      } finally {
+        setBenchJudgeRunning(false);
+        setBusy(false);
+        busyRef.current = false;
+        setLiveGen(null);
+      }
+    },
+    [
+      benchJudgeSource,
+      benchJudgeCriteria,
+      sourceA.baseUrl,
+      lmStudioDefaultBaseUrl,
+      fastMode,
+      runtimeA.defaultModelId,
+      pushLiveGen,
+    ]
+  );
+
+  const runMultiBench = async (
+    prompt: string,
+    attsSnapshot: PreparedAttachment[]
+  ) => {
+    const runId = `bench-${uid()}`;
+    const startedIso = nowIso();
+    const { display, apiContent } = buildUserPayload(prompt, attsSnapshot);
+    const slotsToRun = benchSlots.filter(
+      (s) => isLmStudio(s.provider) || s.model.trim().length > 0
+    );
+    if (!slotsToRun.length) return;
+
+    const initialResults: BenchSlotResult[] = slotsToRun.map((s, idx) => ({
+      slotId: s.id,
+      order: idx + 1,
+      provider: s.provider,
+      model: s.model || runtimeA.defaultModelId || "lm-studio",
+      label: sourceLabel(s.provider, s.model || runtimeA.defaultModelId || "model"),
+      status: "queued",
+      text: "",
+      thinking: "",
+      thinkingActive: false,
+      wordCount: 0,
+      charCount: 0,
+    }));
+
+    const newRun: BenchRun = {
+      id: runId,
+      prompt: display,
+      startedIso,
+      fastMode,
+      results: initialResults,
+    };
+
+    setBenchRuns((prev) => [...prev, newRun]);
+    benchAbortRef.current = false;
+    setBenchRunning(true);
+    setBenchActiveIndex(0);
+    setBusy(true);
+    busyRef.current = true;
+
+    const composed = composeSystemPrompt(
+      systemPrompt,
+      personalityA,
+      customPersonalityA
+    );
+    const messagesForApi: ChatMessage[] = [
+      ...(composed.system ? [{ role: "system" as const, content: composed.system }] : []),
+      { role: "user" as const, content: apiContent },
+    ];
+
+    let completedCount = 0;
+
+    try {
+      for (let i = 0; i < slotsToRun.length; i++) {
+        if (benchAbortRef.current) {
+          setBenchRuns((prev) =>
+            prev.map((r) =>
+              r.id === runId
+                ? {
+                    ...r,
+                    results: r.results.map((res, idx) =>
+                      idx >= i && res.status === "queued"
+                        ? { ...res, status: "skipped" }
+                        : res
+                    ),
+                  }
+                : r
+            )
+          );
+          break;
+        }
+
+        const slot = slotsToRun[i];
+        setBenchActiveIndex(i);
+        const slotStartIso = nowIso();
+        const slotT0 = Date.now();
+        genStartMsRef.current = slotT0;
+        liveLastUiMsRef.current = 0;
+
+        setStatus(
+          `Serial Benchmark (${i + 1}/${slotsToRun.length}): running ${shortModel(slot.model)}…`
+        );
+
+        setBenchRuns((prev) =>
+          prev.map((r) =>
+            r.id === runId
+              ? {
+                  ...r,
+                  results: r.results.map((res, idx) =>
+                    idx === i
+                      ? {
+                          ...res,
+                          status: "running",
+                          timing: { startIso: slotStartIso },
+                        }
+                      : res
+                  ),
+                }
+              : r
+          )
+        );
+
+        abortRef.current?.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
+
+        const slotSource: SourceConfig = {
+          provider: slot.provider,
+          model: slot.model,
+          baseUrl:
+            slot.provider === "lmstudio"
+              ? sourceA.baseUrl || lmStudioDefaultBaseUrl
+              : slot.baseUrl || "",
+          temperature: sourceA.temperature,
+          enableThinking: !fastMode,
+          maxTokens: fastMode
+            ? FAST_DEFAULTS.maxTokens
+            : FAST_DEFAULTS.thinkingMaxTokens,
+          allowModelLoad:
+            slot.provider === "lmstudio" && Boolean(slot.model.trim()),
+        };
+
+        try {
+          const res = await streamChatComplete({
+            source: slotSource,
+            messages: messagesForApi,
+            signal: controller.signal,
+            onMeta: (meta) => {
+              setBenchRuns((prev) =>
+                prev.map((r) =>
+                  r.id === runId
+                    ? {
+                        ...r,
+                        results: r.results.map((item, idx) =>
+                          idx === i
+                            ? { ...item, model: meta.model, label: meta.label }
+                            : item
+                        ),
+                      }
+                    : r
+                )
+              );
+            },
+            onThinking: (_chunk, full) => {
+              setBenchRuns((prev) =>
+                prev.map((r) =>
+                  r.id === runId
+                    ? {
+                        ...r,
+                        results: r.results.map((item, idx) =>
+                          idx === i
+                            ? { ...item, thinking: full, thinkingActive: true }
+                            : item
+                        ),
+                      }
+                    : r
+                )
+              );
+              pushLiveGen({
+                label: `#${i + 1}/${slotsToRun.length} · ${shortModel(slot.model)}`,
+                thinking: full,
+              });
+            },
+            onDelta: (_chunk, full) => {
+              setBenchRuns((prev) =>
+                prev.map((r) =>
+                  r.id === runId
+                    ? {
+                        ...r,
+                        results: r.results.map((item, idx) =>
+                          idx === i
+                            ? {
+                                ...item,
+                                text: full,
+                                thinkingActive: false,
+                                wordCount: countWords(full),
+                                charCount: full.length,
+                              }
+                            : item
+                        ),
+                      }
+                    : r
+                )
+              );
+              pushLiveGen({
+                label: `#${i + 1}/${slotsToRun.length} · ${shortModel(slot.model)}`,
+                content: full,
+              });
+            },
+          });
+
+          const endIso = nowIso();
+          const latencyMs = res.latencyMs ?? Date.now() - slotT0;
+          const outTokens =
+            res.usage?.completionTokens ?? estimateTokens(res.text || "");
+          const thinkingTokens =
+            res.usage?.reasoningTokens ??
+            (res.thinking ? estimateTokens(res.thinking) : 0);
+          const totalTokens =
+            res.usage?.totalTokens ?? outTokens + thinkingTokens;
+          const tps = tokensPerSecond(outTokens + thinkingTokens, latencyMs);
+          const finalText = res.text || "";
+          const finalThink = res.thinking || "";
+          const resolvedModel = res.meta?.model || slot.model;
+          const resolvedLabel =
+            res.meta?.label || sourceLabel(slot.provider, resolvedModel);
+          const timing: TimingStamp = {
+            startIso: slotStartIso,
+            endIso,
+            durationMs: latencyMs,
+            ttftMs: res.ttftMs ?? null,
+            answerTtftMs: res.answerTtftMs ?? null,
+          };
+
+          if (!res.error && finalText.trim()) completedCount += 1;
+
+          setBenchRuns((prev) =>
+            prev.map((r) =>
+              r.id === runId
+                ? {
+                    ...r,
+                    results: r.results.map((item, idx) =>
+                      idx === i
+                        ? {
+                            ...item,
+                            model: resolvedModel,
+                            label: resolvedLabel,
+                            status: res.error ? "error" : "done",
+                            text: finalText,
+                            thinking: finalThink,
+                            thinkingActive: false,
+                            error: res.error,
+                            latencyMs,
+                            ttftMs: res.ttftMs ?? null,
+                            answerTtftMs: res.answerTtftMs ?? null,
+                            outTokens,
+                            thinkingTokens,
+                            promptTokens: res.usage?.promptTokens ?? null,
+                            totalTokens,
+                            tokensPerSec: tps,
+                            exactUsage: res.usage?.completionTokens != null,
+                            wordCount: countWords(finalText),
+                            charCount: finalText.length,
+                            timing,
+                          }
+                        : item
+                    ),
+                  }
+                : r
+            )
+          );
+
+          recordMetric({
+            sessionId,
+            queryId: `${runId}-${i + 1}`,
+            timestampIso: slotStartIso,
+            mode: "bench",
+            pane: "",
+            provider: slot.provider,
+            model: resolvedModel,
+            label: resolvedLabel,
+            personality: composed.personalityName,
+            promptPreview: promptPreview(display),
+            promptChars: display.length,
+            responseChars: finalText.length,
+            thinkingChars: finalThink.length,
+            latencyMs,
+            ttftMs: res.ttftMs ?? null,
+            answerTtftMs: res.answerTtftMs ?? null,
+            promptTokens: res.usage?.promptTokens ?? null,
+            completionTokens: outTokens,
+            totalTokens,
+            reasoningTokens: thinkingTokens,
+            error: res.error || "",
+          });
+        } catch (err) {
+          const msg =
+            controller.signal.aborted || benchAbortRef.current
+              ? "Stopped by user"
+              : err instanceof Error
+                ? err.message
+                : String(err);
+          setBenchRuns((prev) =>
+            prev.map((r) =>
+              r.id === runId
+                ? {
+                    ...r,
+                    results: r.results.map((item, idx) =>
+                      idx === i
+                        ? {
+                            ...item,
+                            status: "error",
+                            thinkingActive: false,
+                            error: msg,
+                            latencyMs: Date.now() - slotT0,
+                          }
+                        : item
+                    ),
+                  }
+                : r
+            )
+          );
+          if (benchAbortRef.current) break;
+        }
+
+        // Brief breathing gap between serialized local models
+        if (i < slotsToRun.length - 1 && !benchAbortRef.current) {
+          await new Promise((resolve) => window.setTimeout(resolve, 350));
+        }
+      }
+    } finally {
+      setBenchRuns((prev) =>
+        prev.map((r) => (r.id === runId ? { ...r, finishedIso: nowIso() } : r))
+      );
+      setBenchRunning(false);
+      setBusy(false);
+      busyRef.current = false;
+      setLiveGen(null);
+    }
+
+    if (benchAutoJudge && !benchAbortRef.current && completedCount >= 1) {
+      window.setTimeout(() => {
+        void runBenchJudge(runId);
+      }, 120);
+    } else if (!benchAbortRef.current) {
+      setStatus(
+        `Serial Benchmark finished (${completedCount}/${slotsToRun.length} models completed).`
+      );
+    }
+  };
+
+  const exportBenchRun = useCallback((runId: string) => {
+    const target = benchRunsRef.current.find((r) => r.id === runId);
+    if (!target) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    downloadChatMarkdown(
+      `mattchat-multi-model-report-${stamp}.md`,
+      buildBenchComparativeMarkdown(target)
+    );
+    setStatus("Multi-Model Comparative Report downloaded (.md).");
+  }, []);
+
   const send = async (overridePrompt?: string) => {
     const prompt = (overridePrompt !== undefined ? overridePrompt : input).trim();
     const hasFiles = attachments.some((a) => !a.error);
@@ -2564,6 +3221,12 @@ export default function Home() {
       setAttachments([]);
       const turnsToRun = autopilotRounds === 0 ? 0 : autopilotRounds * 2;
       await runAutopilot(prompt, turnsToRun, attsSnapshot);
+      return;
+    }
+    if (mode === "bench") {
+      setInput("");
+      setAttachments([]);
+      await runMultiBench(prompt, attsSnapshot);
       return;
     }
     const startIso = nowIso();
@@ -3993,6 +4656,37 @@ export default function Home() {
     </>
   );
 
+  const benchPanelNode = (
+    <MultiBenchPanel
+      slots={benchSlots}
+      onSlotsChange={setBenchSlots}
+      judgeSource={benchJudgeSource}
+      onJudgeSourceChange={setBenchJudgeSource}
+      judgeCriteria={benchJudgeCriteria}
+      onJudgeCriteriaChange={setBenchJudgeCriteria}
+      autoJudge={benchAutoJudge}
+      onAutoJudgeChange={setBenchAutoJudge}
+      fastMode={fastMode}
+      onFastModeChange={setFastMode}
+      lmStudioModels={runtimeA.modelDetails}
+      lmStudioHasLoadState={runtimeA.hasLoadState}
+      lmStudioBaseUrl={sourceA.baseUrl || lmStudioDefaultBaseUrl}
+      catalogByProvider={catalogCache}
+      scanningLm={runtimeA.conn === "loading"}
+      onScanLm={() => void fetchModels("a")}
+      onScanProvider={(p, url) => void scanBenchProvider(p, url)}
+      runs={benchRuns}
+      running={benchRunning}
+      activeSlotIndex={benchActiveIndex}
+      judgeRunning={benchJudgeRunning}
+      onRunJudge={(id) => void runBenchJudge(id)}
+      onExportRun={exportBenchRun}
+      onClearRuns={resetAllChats}
+      onPickStarter={(p) => setInput(p)}
+      onStop={stopCurrentRun}
+    />
+  );
+
   if (layoutMode === "bridge") {
     return (
       <>
@@ -4054,7 +4748,7 @@ export default function Home() {
           onScan={(w) => void fetchModels(w)}
           onOpenKeys={() => setApiConfigOpen(true)}
           onOpenExport={() => openExport("export")}
-          onOpenClear={() => openExport("clear")}
+          onOpenClear={resetAllChats}
           onOpenHelp={() => setHelpOpen(true)}
           onVoteAb={(id, w) => setWinner(id, w)}
           onJudgeAb={(id) => void runAbReferee(id)}
@@ -4076,6 +4770,8 @@ export default function Home() {
           }}
           onSwitchClassic={() => switchLayout("classic")}
           lmStudioDefaultBaseUrl={lmStudioDefaultBaseUrl}
+          benchContent={benchPanelNode}
+          benchCount={benchSlots.length}
         />
         {sharedModals}
       </>
@@ -4407,6 +5103,18 @@ export default function Home() {
                 title="Run Session A vs Session B in back-and-forth debate"
               >
                 Debate
+              </button>
+              <button
+                type="button"
+                className={`${styles.mainModeBtn} ${
+                  mode === "bench" ? styles.mainModeBtnActive : ""
+                }`}
+                aria-pressed={mode === "bench"}
+                disabled={autopilotRunning}
+                onClick={() => setMode("bench")}
+                title="Ask one question to 4–5 models in serial with AI Quality Judge"
+              >
+                Multi-Model
               </button>
             </div>
             <button
@@ -4772,7 +5480,11 @@ export default function Home() {
         )}
 
         <div className={styles.chatArea}>
-          {messages.length === 0 ? (
+          {mode === "bench" ? (
+            <div style={{ maxWidth: 1280, width: "100%", margin: "0 auto", padding: "12px 16px" }}>
+              {benchPanelNode}
+            </div>
+          ) : messages.length === 0 ? (
             <div className={styles.empty}>
               <img
                 src="/professor-charlie.png"
@@ -5670,7 +6382,9 @@ export default function Home() {
                   ? "Compare"
                   : mode === "autopilot"
                     ? "Start Debate"
-                    : "Send"}
+                    : mode === "bench"
+                      ? `Run ${benchSlots.length} Models`
+                      : "Send"}
               </button>
             )}
           </div>

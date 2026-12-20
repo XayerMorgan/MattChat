@@ -472,11 +472,16 @@ export async function resolveProvider(source: SourceConfig): Promise<{
   let remappedFrom: string | undefined;
 
   if (source.provider === "lmstudio") {
-    const pinned = await pinToLoadedLmStudioModel(baseURL, model);
-    if (pinned.remapped && model && model !== pinned.model) {
-      remappedFrom = model;
+    if (source.allowModelLoad && model) {
+      // Multi-Model serial benchmark: honor requested model so LM Studio can JIT-load it.
+      remappedFrom = undefined;
+    } else {
+      const pinned = await pinToLoadedLmStudioModel(baseURL, model);
+      if (pinned.remapped && model && model !== pinned.model) {
+        remappedFrom = model;
+      }
+      model = pinned.model;
     }
-    model = pinned.model;
   } else if (!model) {
     throw new Error("Model is required.");
   }
@@ -492,7 +497,12 @@ export async function resolveProvider(source: SourceConfig): Promise<{
   const client = new OpenAI({
     apiKey,
     baseURL,
-    timeout: source.provider === "lmstudio" ? 180_000 : 120_000,
+    timeout:
+      source.provider === "lmstudio"
+        ? source.allowModelLoad
+          ? 300_000
+          : 180_000
+        : 120_000,
     maxRetries: 0,
   });
 

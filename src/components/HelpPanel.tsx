@@ -19,6 +19,7 @@ import styles from "./HelpPanel.module.css";
 export type HelpSectionId =
   | "start"
   | "modes"
+  | "multimodel"
   | "sources"
   | "models_rec"
   | "speed"
@@ -67,8 +68,8 @@ const SECTIONS: Section[] = [
   {
     id: "modes",
     icon: "⚖️",
-    title: "Single vs A/B",
-    teaser: "One chat or side-by-side compare",
+    title: "Chat, A/B & Debate",
+    teaser: "Single, side-by-side, or back-and-forth",
     accent: "purple",
     body: (
       <>
@@ -81,11 +82,51 @@ const SECTIONS: Section[] = [
           in parallel. Two columns: each side has its own output box, timings,
           and Winner / Tie buttons.
         </p>
-        <ul>
-          <li>Left column = Side A · right column = Side B</li>
-          <li>Pick a winner to log quality feedback</li>
-          <li>Export can include an A/B quality comment</li>
-        </ul>
+        <p>
+          <strong>Debate</strong> — Source A and Source B debate a topic across
+          multiple turns with an optional AI Referee verdict.
+        </p>
+        <p>
+          <strong>Multi-Model Serial</strong> — ask one question to 2–6 models
+          in serial (1 at a time) with a comparative telemetry matrix and an AI
+          Quality Judge scorecard.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "multimodel",
+    icon: "🧪",
+    title: "Multi-Model Serial",
+    teaser: "4–5 models in serial + AI Quality Judge",
+    accent: "green",
+    body: (
+      <>
+        <p>
+          Open <strong>04 MULTI-MODEL</strong> (LCARS) or{" "}
+          <strong>Multi-Model</strong> (Classic) to ask one question across 2–6
+          models running <strong>strictly in serial</strong> (1 at a time) so LM
+          Studio can load or swap weights cleanly without VRAM contention.
+        </p>
+        <ol className={styles.steps}>
+          <li>
+            Click <strong>Scan LM Studio</strong>, then use{" "}
+            <strong>Fill 4</strong> / <strong>Fill 5</strong> or pick models per
+            slot (you can also mix LM Studio with Gemini, OpenAI, or xAI).
+          </li>
+          <li>
+            Pick a <strong>Quality Judge</strong> model and toggle{" "}
+            <strong>Thinking Mode</strong> if you want full reasoning traces
+            evaluated.
+          </li>
+          <li>
+            Send your prompt to get a <strong>Comparative Telemetry Matrix</strong>{" "}
+            (Total Time, TTFT, tok/s, Thinking tokens, Words), switch between{" "}
+            <strong>2×2 Grid / Full Width / Tabbed</strong> views, review the{" "}
+            <strong>Quality Judge Scorecard</strong> (Time, Thinking, Quality,
+            Comprehensiveness), and export as <strong>Comparative Report .md</strong>.
+          </li>
+        </ol>
       </>
     ),
   },
@@ -279,8 +320,10 @@ const SECTIONS: Section[] = [
           comments.
         </p>
         <p>
-          <strong>Clear all chats</strong> can export first, then wipe the
-          conversation, winner history, and in-memory metrics for a fresh run.
+          <strong>Clear / Reset All</strong> immediately stops any active stream
+          and clears all chats, Multi-Model runs, winner history, and in-memory
+          metrics for a fresh start. Use <strong>Export</strong> first if you
+          want to keep your transcript or metrics.
         </p>
       </>
     ),

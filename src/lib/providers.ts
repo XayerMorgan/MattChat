@@ -25,6 +25,8 @@ export type SourceConfig = {
   temperature?: number;
   enableThinking?: boolean;
   maxTokens?: number;
+  /** When true (Multi-Model serial benchmark), honor the requested LM Studio model id instead of remapping to already-loaded. */
+  allowModelLoad?: boolean;
 };
 
 export type ModelInfo = {

@@ -4,7 +4,7 @@ export type QueryMetric = {
   sessionId: string;
   queryId: string;
   timestampIso: string;
-  mode: "single" | "ab" | "autopilot";
+  mode: "single" | "ab" | "autopilot" | "bench";
   pane: "a" | "b" | "referee" | "";
   provider: string;
   model: string;

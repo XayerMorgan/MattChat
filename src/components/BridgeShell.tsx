@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CopyBox } from "@/components/CopyBox";
 import { ErrorCard } from "@/components/ErrorCard";
 import { Icon } from "@/components/Icon";
@@ -25,7 +25,7 @@ import type { TimingStamp } from "@/lib/time";
 import type { QueryMetric } from "@/lib/sessionMetrics";
 import styles from "./BridgeShell.module.css";
 
-type Mode = "single" | "ab" | "autopilot";
+type Mode = "single" | "ab" | "autopilot" | "bench";
 type ConnState = "idle" | "loading" | "ok" | "error";
 
 export type BridgeRuntime = {
@@ -170,6 +170,8 @@ type Props = {
   onReportAb: (msgId: string) => void;
   onSwitchClassic: () => void;
   lmStudioDefaultBaseUrl: string;
+  benchContent?: ReactNode;
+  benchCount?: number;
 };
 
 function fmtMs(ms?: number | null): string {
@@ -253,6 +255,8 @@ export function BridgeShell(props: Props) {
     onReportAb,
     onSwitchClassic,
     lmStudioDefaultBaseUrl,
+    benchContent,
+    benchCount,
   } = props;
 
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
@@ -317,7 +321,9 @@ export function BridgeShell(props: Props) {
       ? "Chat"
       : mode === "ab"
         ? "Compare A·B"
-        : "Debate");
+        : mode === "bench"
+          ? "Multi-Model Serial"
+          : "Debate");
 
   const inspectorContent = (
     <>
@@ -683,12 +689,29 @@ export function BridgeShell(props: Props) {
 
           <button
             type="button"
+            className={`${styles.stationBtn} ${styles.stationSky} ${
+              mode === "bench" ? styles.stationActive : ""
+            }`}
+            aria-pressed={mode === "bench"}
+            disabled={autopilotRunning}
+            onClick={() => setMode("bench")}
+            title="Ask one question to 4–5 models in serial with AI Quality Judge"
+          >
+            <span className={styles.stationLabelWrap}>
+              <span className={styles.stationNum}>04</span>
+              <span>MULTI-MODEL</span>
+            </span>
+            {mode === "bench" && <span className={styles.stationDot} />}
+          </button>
+
+          <button
+            type="button"
             className={`${styles.stationBtn} ${styles.stationSky}`}
             onClick={onOpenKeys}
             title="Configure LM Studio host, API keys, and model sources"
           >
             <span className={styles.stationLabelWrap}>
-              <span className={styles.stationNum}>04</span>
+              <span className={styles.stationNum}>05</span>
               <span>SOURCES</span>
             </span>
           </button>
@@ -705,7 +728,7 @@ export function BridgeShell(props: Props) {
             onClick={onOpenExport}
           >
             <span className={styles.stationLabelWrap}>
-              <span className={styles.stationNum}>05</span>
+              <span className={styles.stationNum}>06</span>
               <span>EXPORT</span>
             </span>
           </button>
@@ -716,7 +739,7 @@ export function BridgeShell(props: Props) {
             onClick={onOpenHelp}
           >
             <span className={styles.stationLabelWrap}>
-              <span className={styles.stationNum}>06</span>
+              <span className={styles.stationNum}>07</span>
               <span>HELP</span>
             </span>
           </button>
@@ -814,6 +837,13 @@ export function BridgeShell(props: Props) {
               onClick={() => setMode("autopilot")}
             >
               DEBATE
+            </button>
+            <button
+              type="button"
+              className={`${styles.mobileTab} ${styles.stationSky}`}
+              onClick={() => setMode("bench")}
+            >
+              MULTI
             </button>
           </div>
         </div>
@@ -1103,8 +1133,16 @@ export function BridgeShell(props: Props) {
 
         {/* Scrollable Conversation */}
         <div className={styles.chatScroll}>
-          <div className={mode === "ab" ? styles.chatColWide : styles.chatCol}>
-            {messages.length === 0 ? (
+          <div
+            className={
+              mode === "ab" || mode === "bench"
+                ? styles.chatColWide
+                : styles.chatCol
+            }
+          >
+            {mode === "bench" ? (
+              benchContent
+            ) : messages.length === 0 ? (
               <div className={styles.replyCard}>
                 <div className={styles.charlieRow}>
                   <img
@@ -1606,7 +1644,9 @@ export function BridgeShell(props: Props) {
                       ? "Compare"
                       : mode === "autopilot"
                         ? "Start Debate"
-                        : "Send"}
+                        : mode === "bench"
+                          ? `Run ${benchCount || 4} Models`
+                          : "Send"}
                   </span>
                   <span className={styles.keycap}>⏎</span>
                 </button>

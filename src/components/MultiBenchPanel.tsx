@@ -1,0 +1,921 @@
+"use client";
+
+import { useState } from "react";
+import { CopyBox } from "@/components/CopyBox";
+import { ErrorCard } from "@/components/ErrorCard";
+import { Icon } from "@/components/Icon";
+import { ThinkingBlock } from "@/components/ThinkingBlock";
+import { TimingStrip } from "@/components/TimingStrip";
+import {
+  PROVIDER_META,
+  displayModelName,
+  isLoadedModelId,
+  type ProviderId,
+  type SourceConfig,
+} from "@/lib/providers";
+import {
+  computeBenchHighlights,
+  fmtBenchMs,
+  fmtBenchTok,
+  fmtBenchTps,
+  type BenchRun,
+  type BenchSlot,
+} from "@/lib/multiBench";
+import styles from "./MultiBenchPanel.module.css";
+
+type ModelRow = {
+  id: string;
+  loaded?: boolean;
+};
+
+type Props = {
+  slots: BenchSlot[];
+  onSlotsChange: (next: BenchSlot[]) => void;
+  judgeSource: SourceConfig;
+  onJudgeSourceChange: (fn: (prev: SourceConfig) => SourceConfig) => void;
+  judgeCriteria: string;
+  onJudgeCriteriaChange: (v: string) => void;
+  autoJudge: boolean;
+  onAutoJudgeChange: (v: boolean) => void;
+  fastMode: boolean;
+  onFastModeChange: (v: boolean) => void;
+  lmStudioModels: ModelRow[];
+  lmStudioHasLoadState?: boolean;
+  lmStudioBaseUrl: string;
+  catalogByProvider: Record<string, ModelRow[]>;
+  scanningLm: boolean;
+  onScanLm: () => void;
+  onScanProvider: (provider: ProviderId, baseUrl?: string) => void;
+  runs: BenchRun[];
+  running: boolean;
+  activeSlotIndex: number;
+  judgeRunning: boolean;
+  onRunJudge: (runId: string) => void;
+  onExportRun: (runId: string) => void;
+  onClearRuns: () => void;
+  onPickStarter: (prompt: string) => void;
+  onStop: () => void;
+};
+
+const STARTERS = [
+  "Compare PostgreSQL, SQLite, and DuckDB for a local-first analytics app. Give concrete trade-offs, failure modes, and a clear recommendation.",
+  "Explain how KV-cache quantization affects reasoning quality vs. throughput in local LLMs, and when to turn it off.",
+  "Design a 30-day rollout plan for an organization adopting local open-weights AI while maintaining strict data privacy.",
+];
+
+export function MultiBenchPanel(props: Props) {
+  const {
+    slots,
+    onSlotsChange,
+    judgeSource,
+    onJudgeSourceChange,
+    judgeCriteria,
+    onJudgeCriteriaChange,
+    autoJudge,
+    onAutoJudgeChange,
+    fastMode,
+    onFastModeChange,
+    lmStudioModels,
+    lmStudioHasLoadState,
+    lmStudioBaseUrl,
+    catalogByProvider,
+    scanningLm,
+    onScanLm,
+    onScanProvider,
+    runs,
+    running,
+    activeSlotIndex,
+    judgeRunning,
+    onRunJudge,
+    onExportRun,
+    onClearRuns,
+    onPickStarter,
+    onStop,
+  } = props;
+
+  const [setupOpen, setSetupOpen] = useState(true);
+  const [viewMode, setViewMode] = useState<"grid" | "stack" | "tabs">("grid");
+  const [activeTabByRun, setActiveTabByRun] = useState<Record<string, number>>({});
+
+  const loadedLmIds = lmStudioModels.filter((m) => m.loaded).map((m) => m.id);
+
+  const modelsForProvider = (provider: ProviderId): ModelRow[] => {
+    if (provider === "lmstudio") return lmStudioModels;
+    return catalogByProvider[provider] || [];
+  };
+
+  const updateSlot = (idx: number, patch: Partial<BenchSlot>) => {
+    const next = slots.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+    onSlotsChange(next);
+  };
+
+  const moveSlot = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= slots.length) return;
+    const next = [...slots];
+    const [item] = next.splice(idx, 1);
+    next.splice(target, 0, item);
+    onSlotsChange(next);
+  };
+
+  const removeSlot = (idx: number) => {
+    if (slots.length <= 2) return;
+    onSlotsChange(slots.filter((_, i) => i !== idx));
+  };
+
+  const addSlot = () => {
+    if (slots.length >= 6) return;
+    const used = new Set(slots.map((s) => s.model));
+    const unusedLm = lmStudioModels.find((m) => !used.has(m.id));
+    onSlotsChange([
+      ...slots,
+      {
+        id: `slot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        provider: "lmstudio",
+        model: unusedLm?.id || lmStudioModels[0]?.id || "",
+        baseUrl: lmStudioBaseUrl,
+      },
+    ]);
+  };
+
+  const autoFillModels = (count: number) => {
+    if (!lmStudioModels.length) return;
+    const picked = lmStudioModels.slice(0, count);
+    const next: BenchSlot[] = Array.from({ length: Math.min(count, Math.max(2, picked.length)) }, (_, i) => ({
+      id: slots[i]?.id || `slot-${Date.now()}-${i}`,
+      provider: "lmstudio",
+      model: picked[i]?.id || "",
+      baseUrl: lmStudioBaseUrl,
+    }));
+    onSlotsChange(next);
+  };
+
+  const judgeCatalog = modelsForProvider(judgeSource.provider);
+  const latestRun = runs[runs.length - 1];
+
+  return (
+    <div className={styles.root}>
+      {/* ── Queue & Quality Judge Setup ── */}
+      <section className={styles.setupCard} aria-label="Serial Multi-Model Queue">
+        <div className={styles.setupHeader}>
+          <div className={styles.setupTitleWrap}>
+            <span className={styles.serialBadge}>Serial · {slots.length} Models</span>
+            <div>
+              <div className={styles.setupTitle}>Multi-Model Serial Evaluation</div>
+              <div className={styles.setupSub}>
+                Ask one question → run models one-by-one → compare telemetry &amp; AI Quality Judge scorecard
+              </div>
+            </div>
+          </div>
+          <div className={styles.setupActions}>
+            <button
+              type="button"
+              className={styles.smallBtn}
+              disabled={running || scanningLm}
+              onClick={onScanLm}
+            >
+              <Icon name="scan" size={13} />
+              <span>{scanningLm ? "Scanning…" : "Scan LM Studio"}</span>
+            </button>
+            {lmStudioModels.length >= 2 && (
+              <>
+                <button
+                  type="button"
+                  className={styles.smallBtn}
+                  disabled={running}
+                  onClick={() => autoFillModels(4)}
+                  title="Fill queue with first 4 scanned LM Studio models"
+                >
+                  Fill 4
+                </button>
+                {lmStudioModels.length >= 5 && (
+                  <button
+                    type="button"
+                    className={styles.smallBtn}
+                    disabled={running}
+                    onClick={() => autoFillModels(5)}
+                    title="Fill queue with first 5 scanned LM Studio models"
+                  >
+                    Fill 5
+                  </button>
+                )}
+              </>
+            )}
+            <button
+              type="button"
+              className={styles.smallBtn}
+              disabled={running || slots.length >= 6}
+              onClick={addSlot}
+            >
+              + Add Model
+            </button>
+            <button
+              type="button"
+              className={styles.smallBtn}
+              onClick={() => setSetupOpen((v) => !v)}
+            >
+              {setupOpen ? "Hide Queue" : "Edit Queue"}
+            </button>
+            {runs.length > 0 && (
+              <button
+                type="button"
+                className={styles.smallBtn}
+                onClick={onClearRuns}
+                title="Reset and clear all chats and benchmark runs"
+              >
+                <Icon name="trash" size={13} />
+                <span>Reset All</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {setupOpen && (
+          <div className={styles.setupBody}>
+            <div className={styles.slotsGrid}>
+              {slots.map((slot, idx) => {
+                const catalog = modelsForProvider(slot.provider);
+                const hasSelectedInCatalog = catalog.some((m) => m.id === slot.model);
+                return (
+                  <div key={slot.id} className={styles.slotRow}>
+                    <span className={styles.slotOrder}>#{idx + 1}</span>
+                    <select
+                      aria-label={`Model ${idx + 1} provider`}
+                      className={styles.slotProvider}
+                      disabled={running}
+                      value={slot.provider}
+                      onChange={(e) => {
+                        const p = e.target.value as ProviderId;
+                        const pCatalog = modelsForProvider(p);
+                        updateSlot(idx, {
+                          provider: p,
+                          baseUrl: p === "lmstudio" ? lmStudioBaseUrl : "",
+                          model:
+                            p === "lmstudio"
+                              ? pCatalog[idx % Math.max(1, pCatalog.length)]?.id || ""
+                              : pCatalog[0]?.id || PROVIDER_META[p].defaultModel,
+                        });
+                        if (p !== "lmstudio" && pCatalog.length === 0) {
+                          onScanProvider(p);
+                        }
+                      }}
+                    >
+                      {(Object.keys(PROVIDER_META) as ProviderId[]).map((pid) => (
+                        <option key={pid} value={pid}>
+                          {PROVIDER_META[pid].shortName}
+                        </option>
+                      ))}
+                    </select>
+
+                    {catalog.length > 0 ? (
+                      <select
+                        aria-label={`Model ${idx + 1} id`}
+                        className={styles.slotModelSelect}
+                        disabled={running}
+                        value={slot.model || ""}
+                        onChange={(e) => updateSlot(idx, { model: e.target.value })}
+                      >
+                        {!slot.model && <option value="">Select model…</option>}
+                        {slot.model && !hasSelectedInCatalog && (
+                          <option value={slot.model}>{displayModelName(slot.model)}</option>
+                        )}
+                        {catalog.map((m) => {
+                          const loaded =
+                            slot.provider === "lmstudio" &&
+                            lmStudioHasLoadState &&
+                            isLoadedModelId(m.id, loadedLmIds);
+                          return (
+                            <option key={m.id} value={m.id}>
+                              {loaded ? `● ${displayModelName(m.id)}` : displayModelName(m.id)}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        aria-label={`Model ${idx + 1} id`}
+                        className={styles.slotModelInput}
+                        disabled={running}
+                        placeholder={
+                          slot.provider === "lmstudio"
+                            ? "Click Scan LM Studio or type model id…"
+                            : PROVIDER_META[slot.provider].defaultModel || "model id"
+                        }
+                        value={slot.model}
+                        onChange={(e) => updateSlot(idx, { model: e.target.value })}
+                      />
+                    )}
+
+                    <div className={styles.slotControls}>
+                      <button
+                        type="button"
+                        className={styles.iconBtn}
+                        disabled={running || idx === 0}
+                        title="Move earlier in serial order"
+                        onClick={() => moveSlot(idx, -1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.iconBtn}
+                        disabled={running || idx === slots.length - 1}
+                        title="Move later in serial order"
+                        onClick={() => moveSlot(idx, 1)}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.iconBtn}
+                        disabled={running || slots.length <= 2}
+                        title="Remove model from queue"
+                        onClick={() => removeSlot(idx)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* ── Quality Judge Configuration ── */}
+            <div className={styles.judgeConfigBar}>
+              <span className={styles.judgeConfigLabel}>
+                <Icon name="scale" size={14} />
+                <span>Quality Judge</span>
+              </span>
+
+              <select
+                aria-label="Quality judge provider"
+                className={styles.slotProvider}
+                disabled={running || judgeRunning}
+                value={judgeSource.provider}
+                onChange={(e) => {
+                  const p = e.target.value as ProviderId;
+                  const pCat = modelsForProvider(p);
+                  onJudgeSourceChange((prev) => ({
+                    ...prev,
+                    provider: p,
+                    baseUrl: p === "lmstudio" ? lmStudioBaseUrl : "",
+                    model:
+                      p === "lmstudio"
+                        ? loadedLmIds[0] || pCat[0]?.id || ""
+                        : pCat[0]?.id || PROVIDER_META[p].defaultModel,
+                  }));
+                  if (p !== "lmstudio" && pCat.length === 0) {
+                    onScanProvider(p);
+                  }
+                }}
+              >
+                {(Object.keys(PROVIDER_META) as ProviderId[]).map((pid) => (
+                  <option key={pid} value={pid}>
+                    {PROVIDER_META[pid].shortName}
+                  </option>
+                ))}
+              </select>
+
+              {judgeCatalog.length > 0 ? (
+                <select
+                  aria-label="Quality judge model"
+                  className={styles.slotModelSelect}
+                  style={{ minWidth: 210, maxWidth: 280 }}
+                  disabled={running || judgeRunning}
+                  value={judgeSource.model || ""}
+                  onChange={(e) =>
+                    onJudgeSourceChange((prev) => ({ ...prev, model: e.target.value }))
+                  }
+                >
+                  {!judgeSource.model && <option value="">Select judge model…</option>}
+                  {judgeSource.model &&
+                    !judgeCatalog.some((m) => m.id === judgeSource.model) && (
+                      <option value={judgeSource.model}>
+                        {displayModelName(judgeSource.model)}
+                      </option>
+                    )}
+                  {judgeCatalog.map((m) => {
+                    const loaded =
+                      judgeSource.provider === "lmstudio" &&
+                      lmStudioHasLoadState &&
+                      isLoadedModelId(m.id, loadedLmIds);
+                    return (
+                      <option key={m.id} value={m.id}>
+                        {loaded ? `● ${displayModelName(m.id)}` : displayModelName(m.id)}
+                      </option>
+                    );
+                  })}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  aria-label="Quality judge model"
+                  className={styles.slotModelInput}
+                  style={{ minWidth: 210, maxWidth: 280 }}
+                  disabled={running || judgeRunning}
+                  placeholder={PROVIDER_META[judgeSource.provider].defaultModel || "Judge model id"}
+                  value={judgeSource.model}
+                  onChange={(e) =>
+                    onJudgeSourceChange((prev) => ({ ...prev, model: e.target.value }))
+                  }
+                />
+              )}
+
+              <input
+                type="text"
+                aria-label="Judging focus"
+                className={styles.judgeCriteriaInput}
+                disabled={running || judgeRunning}
+                placeholder="Optional judging focus (e.g. reasoning rigor, completeness, code accuracy)…"
+                value={judgeCriteria}
+                onChange={(e) => onJudgeCriteriaChange(e.target.value)}
+              />
+
+              <label className={styles.checkboxLabel}>
+                <input
+                  type="checkbox"
+                  checked={autoJudge}
+                  disabled={running}
+                  onChange={(e) => onAutoJudgeChange(e.target.checked)}
+                />
+                <span>Auto-judge when done</span>
+              </label>
+            </div>
+
+            <div className={styles.infoStrip}>
+              <span>
+                Models run <strong>strictly in serial</strong> (1 at a time) so LM Studio can swap
+                weights cleanly without VRAM contention.
+              </span>
+              <button
+                type="button"
+                className={`${styles.smallBtn} ${!fastMode ? styles.smallBtnAccent : ""}`}
+                disabled={running}
+                onClick={() => onFastModeChange(!fastMode)}
+                title="Toggle Thinking mode to capture full reasoning traces for the Judge"
+              >
+                <Icon name={fastMode ? "zap" : "brain"} size={13} />
+                <span>
+                  {fastMode
+                    ? "Fast Mode (click to enable Thinking traces)"
+                    : "Thinking Mode ON (capturing reasoning depth)"}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* ── Live Serial Progress Banner ── */}
+      {(running || judgeRunning) && latestRun && (
+        <div className={styles.progressBanner} role="status" aria-live="polite">
+          <div className={styles.progressTop}>
+            <span className={styles.progressTitle}>
+              <span className={styles.pulseDot} />
+              {judgeRunning
+                ? `Quality Judge evaluating ${latestRun.results.filter((r) => r.status === "done").length} responses (${displayModelName(judgeSource.model) || judgeSource.provider})…`
+                : `Serial Step ${Math.min(activeSlotIndex + 1, latestRun.results.length)} of ${latestRun.results.length} · Running ${displayModelName(latestRun.results[activeSlotIndex]?.model || "") || "model"}…`}
+            </span>
+            <button type="button" className={styles.smallBtn} onClick={onStop}>
+              <Icon name="stop" size={12} />
+              <span>Stop</span>
+            </button>
+          </div>
+          <div className={styles.pipelineRow}>
+            {latestRun.results.map((r) => (
+              <span
+                key={r.slotId}
+                className={`${styles.pipeStep} ${
+                  r.status === "running"
+                    ? styles.pipeRunning
+                    : r.status === "done"
+                      ? styles.pipeDone
+                      : r.status === "error"
+                        ? styles.pipeError
+                        : ""
+                }`}
+              >
+                <span>#{r.order}</span>
+                <span>{displayModelName(r.model) || "model"}</span>
+                <span>
+                  {r.status === "done"
+                    ? `✓ ${fmtBenchMs(r.latencyMs)}`
+                    : r.status === "running"
+                      ? "● running"
+                      : r.status === "error"
+                        ? "! err"
+                        : "○ queued"}
+                </span>
+              </span>
+            ))}
+            <span
+              className={`${styles.pipeStep} ${
+                latestRun.judge?.status === "running"
+                  ? styles.pipeRunning
+                  : latestRun.judge?.status === "done"
+                    ? styles.pipeDone
+                    : latestRun.judge?.status === "error"
+                      ? styles.pipeError
+                      : ""
+              }`}
+            >
+              <Icon name="scale" size={11} />
+              <span>
+                Judge{" "}
+                {latestRun.judge?.status === "running"
+                  ? "● evaluating"
+                  : latestRun.judge?.status === "done"
+                    ? "✓ done"
+                    : "○ queued"}
+              </span>
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* ── Empty State with Starter Prompts ── */}
+      {runs.length === 0 && (
+        <div className={styles.runBlock}>
+          <div className={styles.runKicker}>Ready for Serial Benchmark</div>
+          <div className={styles.setupSub}>
+            Ask one question in the composer below. MattChat will query each of your{" "}
+            <strong>{slots.length} models</strong> in serial, record total time, TTFT, throughput,
+            and thinking depth, format the results side-by-side, and have your{" "}
+            <strong>Quality Judge</strong> score time vs. quality and comprehensiveness.
+          </div>
+          <div className={styles.starterRow}>
+            {STARTERS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={styles.starterChip}
+                disabled={running}
+                onClick={() => onPickStarter(s)}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Completed & Active Benchmark Runs ── */}
+      {runs.map((run) => {
+        const highlights = computeBenchHighlights(run.results);
+        const maxTime = Math.max(...run.results.map((r) => r.latencyMs ?? 0), 1);
+        const maxTps = Math.max(...run.results.map((r) => r.tokensPerSec ?? 0), 1);
+        const completedCount = run.results.filter(
+          (r) => r.status === "done" && r.text.trim()
+        ).length;
+        const activeTab = activeTabByRun[run.id] ?? 0;
+
+        return (
+          <article key={run.id} className={styles.runBlock}>
+            {/* Run Header */}
+            <div className={styles.runHeader}>
+              <div className={styles.runPromptWrap}>
+                <span className={styles.runKicker}>
+                  Serial Benchmark · {run.results.length} Models ·{" "}
+                  {run.fastMode ? "Fast Mode" : "Thinking Enabled"}
+                </span>
+                <div className={styles.runPrompt}>{run.prompt}</div>
+              </div>
+              <div className={styles.runHeaderActions}>
+                <button
+                  type="button"
+                  className={`${styles.smallBtn} ${styles.smallBtnAccent}`}
+                  disabled={running || judgeRunning || completedCount < 1}
+                  onClick={() => onRunJudge(run.id)}
+                  title="Have the Quality Judge assess time, thinking depth, quality, and comprehensiveness"
+                >
+                  <Icon name="scale" size={13} />
+                  <span>
+                    {judgeRunning && run.judge?.status === "running"
+                      ? "Judging…"
+                      : run.judge?.status === "done"
+                        ? "Re-run Quality Judge"
+                        : "Run Quality Judge"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.smallBtn}
+                  disabled={running}
+                  onClick={() => onExportRun(run.id)}
+                  title="Download comparative telemetry, AI Judge assessment, and all model responses as Markdown"
+                >
+                  <Icon name="file" size={13} />
+                  <span>Comparative Report .md</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Comparative Telemetry Matrix */}
+            <div className={styles.tableWrap}>
+              <table className={styles.compTable} aria-label="Comparative model telemetry">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Model</th>
+                    <th>Total Time</th>
+                    <th>TTFT</th>
+                    <th>Speed</th>
+                    <th>Thinking</th>
+                    <th>Output</th>
+                    <th>Words</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {run.results.map((r) => {
+                    const timePct =
+                      r.latencyMs != null
+                        ? Math.max(4, Math.round((r.latencyMs / maxTime) * 100))
+                        : 0;
+                    const tpsPct =
+                      r.tokensPerSec != null && r.tokensPerSec > 0
+                        ? Math.max(4, Math.round((r.tokensPerSec / maxTps) * 100))
+                        : 0;
+                    return (
+                      <tr key={r.slotId}>
+                        <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700 }}>
+                          #{r.order}
+                        </td>
+                        <td>
+                          <div className={styles.modelCell}>
+                            <span className={styles.modelCellName}>
+                              {displayModelName(r.model) || r.model}
+                            </span>
+                            <div className={styles.badgeRow}>
+                              <span className={styles.provPill}>
+                                {PROVIDER_META[r.provider]?.shortName || r.provider}
+                              </span>
+                              {highlights.fastestTotalId === r.slotId && (
+                                <span className={`${styles.hlBadge} ${styles.hlBadgeGreen}`}>
+                                  Fastest
+                                </span>
+                              )}
+                              {highlights.highestTpsId === r.slotId && (
+                                <span className={`${styles.hlBadge} ${styles.hlBadgeBlue}`}>
+                                  Peak tok/s
+                                </span>
+                              )}
+                              {highlights.deepestThinkingId === r.slotId && (
+                                <span className={styles.hlBadge}>Deepest Think</span>
+                              )}
+                              {highlights.mostComprehensiveId === r.slotId && (
+                                <span className={styles.hlBadge}>Most Detailed</span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <div className={styles.barCell}>
+                            <span>
+                              {r.status === "running"
+                                ? "Running…"
+                                : r.status === "queued"
+                                  ? "Queued"
+                                  : r.status === "error"
+                                    ? "Error"
+                                    : fmtBenchMs(r.latencyMs)}
+                            </span>
+                            {timePct > 0 && (
+                              <div className={styles.miniBarTrack}>
+                                <div
+                                  className={styles.miniBarTime}
+                                  style={{ width: `${timePct}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                        <td>{fmtBenchMs(r.answerTtftMs ?? r.ttftMs)}</td>
+                        <td>
+                          <div className={styles.barCell}>
+                            <span>{fmtBenchTps(r.tokensPerSec)}</span>
+                            {tpsPct > 0 && (
+                              <div className={styles.miniBarTrack}>
+                                <div
+                                  className={styles.miniBarSpeed}
+                                  style={{ width: `${tpsPct}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          {r.thinkingTokens != null && r.thinkingTokens > 0
+                            ? `${fmtBenchTok(r.thinkingTokens)} tok`
+                            : "—"}
+                        </td>
+                        <td>
+                          {r.outTokens != null ? `${fmtBenchTok(r.outTokens)} tok` : "—"}
+                        </td>
+                        <td>{r.wordCount > 0 ? r.wordCount.toLocaleString() : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* AI Quality Judge Assessment (prominent right under telemetry matrix!) */}
+            {run.judge && (
+              <section className={styles.judgeCard} aria-label="AI Quality Judge Assessment">
+                <div className={styles.judgeHead}>
+                  <div className={styles.judgeTitleGroup}>
+                    <span className={styles.judgeBadge}>
+                      <Icon name="scale" size={12} />
+                      <span>Quality Judge</span>
+                    </span>
+                    <strong>Comparative Assessment (Time · Thinking · Quality · Depth)</strong>
+                    <span className={styles.metricPill}>
+                      {displayModelName(run.judge.model) || run.judge.provider}
+                    </span>
+                  </div>
+                  {run.judge.timing?.durationMs != null && (
+                    <span className={styles.metricPill}>
+                      {fmtBenchMs(run.judge.timing.durationMs)}
+                    </span>
+                  )}
+                </div>
+
+                {run.judge.error ? (
+                  <ErrorCard
+                    model={displayModelName(run.judge.model) || run.judge.provider}
+                    error={run.judge.error}
+                    durationMs={run.judge.timing?.durationMs}
+                    onRetry={() => onRunJudge(run.id)}
+                    disabled={running || judgeRunning}
+                  />
+                ) : (
+                  <>
+                    <ThinkingBlock
+                      thinking={run.judge.thinking || ""}
+                      active={Boolean(run.judge.thinkingActive)}
+                      defaultOpen={Boolean(run.judge.thinkingActive)}
+                    />
+                    <CopyBox
+                      text={run.judge.content || ""}
+                      label="AI Quality Judge Assessment"
+                      markdown
+                      frameless
+                      streaming={run.judge.status === "running"}
+                      placeholder={
+                        run.judge.thinkingActive
+                          ? "Quality Judge reasoning…"
+                          : "Evaluating comparative responses…"
+                      }
+                    />
+                  </>
+                )}
+                <TimingStrip timing={run.judge.timing} />
+              </section>
+            )}
+
+            {/* Response Comparison View Switcher */}
+            <div className={styles.viewBar}>
+              <span className={styles.viewBarTitle}>
+                Formatted Model Responses ({completedCount}/{run.results.length} complete)
+              </span>
+              <div className={styles.segmented} role="group" aria-label="Response layout">
+                <button
+                  type="button"
+                  className={`${styles.segBtn} ${viewMode === "grid" ? styles.segBtnActive : ""}`}
+                  onClick={() => setViewMode("grid")}
+                >
+                  2×2 Grid
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.segBtn} ${viewMode === "stack" ? styles.segBtnActive : ""}`}
+                  onClick={() => setViewMode("stack")}
+                >
+                  Full Width
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.segBtn} ${viewMode === "tabs" ? styles.segBtnActive : ""}`}
+                  onClick={() => setViewMode("tabs")}
+                >
+                  Tabbed
+                </button>
+              </div>
+            </div>
+
+            {viewMode === "tabs" && (
+              <div className={styles.tabRow} role="tablist">
+                {run.results.map((r, idx) => (
+                  <button
+                    key={r.slotId}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === idx}
+                    className={`${styles.tabBtn} ${
+                      activeTab === idx ? styles.tabBtnActive : ""
+                    }`}
+                    onClick={() =>
+                      setActiveTabByRun((prev) => ({ ...prev, [run.id]: idx }))
+                    }
+                  >
+                    <span>#{r.order}</span>
+                    <span>{displayModelName(r.model) || r.model}</span>
+                    <span className={styles.provPill}>{fmtBenchMs(r.latencyMs)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Model Response Cards */}
+            <div className={viewMode === "grid" ? styles.cardsGrid : styles.cardsStack}>
+              {(viewMode === "tabs"
+                ? [run.results[activeTab] || run.results[0]].filter(Boolean)
+                : run.results
+              ).map((r) => (
+                <section
+                  key={r.slotId}
+                  className={`${styles.modelCard} ${
+                    r.status === "running" ? styles.modelCardRunning : ""
+                  }`}
+                >
+                  <div className={styles.modelCardHead}>
+                    <div className={styles.modelCardTitleGroup}>
+                      <span className={styles.slotOrder}>#{r.order}</span>
+                      <span className={styles.modelCardName}>
+                        {displayModelName(r.model) || r.model}
+                      </span>
+                      <span className={styles.provPill}>
+                        {PROVIDER_META[r.provider]?.shortName || r.provider}
+                      </span>
+                    </div>
+                    <div className={styles.metricPills}>
+                      {r.latencyMs != null && (
+                        <span className={styles.metricPill}>{fmtBenchMs(r.latencyMs)}</span>
+                      )}
+                      {r.tokensPerSec != null && r.tokensPerSec > 0 && (
+                        <span className={styles.metricPill}>{fmtBenchTps(r.tokensPerSec)}</span>
+                      )}
+                      {(r.thinkingTokens ?? 0) > 0 && (
+                        <span className={styles.metricPill}>
+                          Think {fmtBenchTok(r.thinkingTokens)}
+                        </span>
+                      )}
+                      {r.wordCount > 0 && (
+                        <span className={styles.metricPill}>
+                          {r.wordCount.toLocaleString()}w
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {r.status === "queued" ? (
+                    <div className={styles.queuedNote}>
+                      Waiting in serial queue (runs after #{r.order - 1})…
+                    </div>
+                  ) : r.status === "skipped" ? (
+                    <div className={styles.queuedNote}>Skipped (run stopped early).</div>
+                  ) : r.error ? (
+                    <ErrorCard
+                      model={displayModelName(r.model) || r.model}
+                      error={r.error}
+                      durationMs={r.latencyMs}
+                      disabled={running}
+                    />
+                  ) : (
+                    <>
+                      <ThinkingBlock
+                        thinking={r.thinking || ""}
+                        active={Boolean(r.thinkingActive)}
+                        defaultOpen={Boolean(r.thinkingActive)}
+                      />
+                      <CopyBox
+                        text={r.text || ""}
+                        label={`#${r.order} · ${displayModelName(r.model) || r.model}`}
+                        markdown
+                        frameless
+                        streaming={r.status === "running"}
+                        placeholder={
+                          r.thinkingActive
+                            ? "Model is thinking…"
+                            : r.status === "running"
+                              ? "Loading model & streaming response…"
+                              : "No output"
+                        }
+                      />
+                    </>
+                  )}
+                  <TimingStrip
+                    timing={r.timing}
+                    tokensPerSec={r.tokensPerSec ?? undefined}
+                    outTokens={r.outTokens ?? undefined}
+                  />
+                </section>
+              ))}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
