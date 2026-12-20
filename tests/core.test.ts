@@ -29,6 +29,12 @@ import {
   pickBestModel,
 } from "../src/lib/providers";
 import { markdownToHtml, sanitizeHtml } from "../src/lib/simpleMarkdown";
+import {
+  messagesToMarkdown,
+  metricsToCsv,
+  promptPreview,
+  type QueryMetric,
+} from "../src/lib/sessionMetrics";
 import { ThinkingSplitter } from "../src/lib/thinking";
 import { computeSpeedBasis, parseRefereeWinner } from "../src/lib/debate";
 
@@ -417,5 +423,79 @@ describe("sortable telemetry & saved queue presets", () => {
     assert.equal(restored.length, MAX_BENCH_PRESETS);
     assert.equal(restored[0].name, "Lineup 0");
     assert.equal(restored[0].slots.length, 2);
+  });
+});
+
+describe("sessionMetrics export & 10k-row stress torture tests", () => {
+  it("escapes CSV cells and trailing notes cleanly in metricsToCsv", () => {
+    const row: QueryMetric = {
+      sessionId: "sess-1",
+      queryId: "q-1",
+      timestampIso: "2026-12-20T12:00:00.000Z",
+      mode: "single",
+      pane: "a",
+      provider: "lmstudio",
+      model: "gemma-3-27b",
+      label: "Source A",
+      personality: "default",
+      promptPreview: 'Say "hi", world\nnow',
+      promptChars: 18,
+      responseChars: 42,
+      thinkingChars: 10,
+      latencyMs: 1200,
+      ttftMs: 150,
+      answerTtftMs: 220,
+      promptTokens: 12,
+      completionTokens: 25,
+      totalTokens: 37,
+      reasoningTokens: 5,
+      error: "",
+    };
+    const csv = metricsToCsv([row], {
+      sessionNote: 'Note with, "quotes"',
+      abQualityNote: "Side A faster",
+    });
+    assert.match(csv, /"Say ""hi"", world\nnow"/);
+    assert.match(csv, /session_comment,"Note with, ""quotes"""/);
+    assert.match(csv, /ab_quality,Side A faster/);
+  });
+
+  it("renders transcript markdown across user, assistant, ab, and promptPreview truncation", () => {
+    const md = messagesToMarkdown([
+      { kind: "user", content: "Hello", attachmentNames: ["spec.pdf"] },
+      { kind: "assistant", content: "Hi!", sourceLabel: "Gemma", thinking: "plan" },
+      {
+        kind: "ab",
+        prompt: "Compare",
+        winner: "a",
+        a: { label: "A", text: "Answer A", latencyMs: 500 },
+        b: { label: "B", text: "Answer B", latencyMs: 900 },
+      },
+    ]);
+    assert.match(md, /Attachments: spec\.pdf/);
+    assert.match(md, /<details><summary>Thinking<\/summary>/);
+    assert.match(md, /\*\*Winner:\*\* Side A/);
+    assert.equal(promptPreview("a".repeat(200), 10), "aaaaaaaaaa…");
+  });
+
+  it("handles 10,000 benchmark results in computeBenchLeaderboard quickly without throwing", () => {
+    const bigRuns: BenchRun[] = Array.from({ length: 2500 }, (_, i) => ({
+      id: `stress-${i}`,
+      prompt: `Stress prompt ${i}`,
+      startedIso: "2026-12-20T12:00:00.000Z",
+      fastMode: true,
+      results: [
+        makeResult({ slotId: "s1", model: "model-1", latencyMs: 1000 + (i % 50), tokensPerSec: 80 }),
+        makeResult({ slotId: "s2", model: "model-2", latencyMs: 2000 + (i % 50), tokensPerSec: 60 }),
+        makeResult({ slotId: "s3", model: "model-3", latencyMs: 3000 + (i % 50), tokensPerSec: 40 }),
+        makeResult({ slotId: "s4", model: "model-4", latencyMs: 4000 + (i % 50), tokensPerSec: 20 }),
+      ],
+    }));
+    const t0 = performance.now();
+    const board = computeBenchLeaderboard(bigRuns);
+    const elapsedMs = performance.now() - t0;
+    assert.equal(board.length, 4);
+    assert.equal(board[0].runs, 2500);
+    assert.ok(elapsedMs < 500, `Expected <500ms, got ${elapsedMs}ms`);
   });
 });

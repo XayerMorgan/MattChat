@@ -874,24 +874,25 @@ export default function Home() {
     const sync = (
       provider: ProviderId,
       model: string,
-      runtime: SourceRuntime,
+      modelDetails: SourceRuntime["modelDetails"],
+      defaultModelId: string,
       setSource: typeof setSourceA
     ) => {
       if (!isLmStudio(provider)) return;
-      const loaded = runtime.modelDetails
+      const loaded = modelDetails
         .filter((m) => m.loaded === true)
         .map((m) => m.id);
       if (!loaded.length) return;
-      if (model && runtime.modelDetails.some((m) => m.id === model)) return;
+      if (model && modelDetails.some((m) => m.id === model)) return;
       const next =
-        (runtime.defaultModelId && loaded.includes(runtime.defaultModelId)
-          ? runtime.defaultModelId
+        (defaultModelId && loaded.includes(defaultModelId)
+          ? defaultModelId
           : loaded[0]) || model;
       if (!next || next === model) return;
       setSource((s) => ({ ...s, model: next, label: undefined }));
     };
-    sync(sourceA.provider, sourceA.model, runtimeA, setSourceA);
-    sync(sourceB.provider, sourceB.model, runtimeB, setSourceB);
+    sync(sourceA.provider, sourceA.model, runtimeA.modelDetails, runtimeA.defaultModelId, setSourceA);
+    sync(sourceB.provider, sourceB.model, runtimeB.modelDetails, runtimeB.defaultModelId, setSourceB);
   }, [
     hydrated,
     sourceA.provider,
@@ -1554,25 +1555,34 @@ export default function Home() {
    * unloaded id (LM Studio hangs for a long time while swapping). Prefer the
    * loaded model automatically.
    */
-  const ensureLoadedLmModel = (which: "a" | "b"): SourceConfig => {
-    const source = which === "a" ? sourceA : sourceB;
-    if (!isLmStudio(source.provider)) return source;
-    if (source.model.trim()) return source;
-    const runtime = which === "a" ? runtimeA : runtimeB;
-    const loaded = runtime.modelDetails
-      .filter((m) => m.loaded)
-      .map((m) => m.id);
-    if (!loaded.length) return source;
-    const nextModel =
-      (runtime.defaultModelId && loaded.includes(runtime.defaultModelId)
-        ? runtime.defaultModelId
-        : loaded[0]) || source.model;
-    if (!nextModel || nextModel === source.model) return source;
-    const next = { ...source, model: nextModel, label: undefined };
-    if (which === "a") setSourceA(next);
-    else setSourceB(next);
-    return next;
-  };
+  const ensureLoadedLmModel = useCallback(
+    (which: "a" | "b"): SourceConfig => {
+      const source = which === "a" ? sourceA : sourceB;
+      if (!isLmStudio(source.provider)) return source;
+      if (source.model.trim()) return source;
+      const details = which === "a" ? runtimeA.modelDetails : runtimeB.modelDetails;
+      const defaultId =
+        which === "a" ? runtimeA.defaultModelId : runtimeB.defaultModelId;
+      const loaded = details.filter((m) => m.loaded).map((m) => m.id);
+      if (!loaded.length) return source;
+      const nextModel =
+        (defaultId && loaded.includes(defaultId) ? defaultId : loaded[0]) ||
+        source.model;
+      if (!nextModel || nextModel === source.model) return source;
+      const next = { ...source, model: nextModel, label: undefined };
+      if (which === "a") setSourceA(next);
+      else setSourceB(next);
+      return next;
+    },
+    [
+      sourceA,
+      sourceB,
+      runtimeA.modelDetails,
+      runtimeA.defaultModelId,
+      runtimeB.modelDetails,
+      runtimeB.defaultModelId,
+    ]
+  );
 
   const stopAutopilot = useCallback(() => {
     autopilotAbortRef.current = true;
@@ -1705,7 +1715,6 @@ export default function Home() {
       });
     },
     [
-      messages,
       sessionId,
       sourceA,
       sourceB,
@@ -1919,6 +1928,7 @@ export default function Home() {
     sourceB.provider,
     sourceB.baseUrl,
     getRefereeCatalog,
+    ensureLoadedLmModel,
   ]);
 
   const runReferee = useCallback(async () => {
@@ -2121,15 +2131,13 @@ export default function Home() {
       busyRef.current = false;
     }
   }, [
-    autopilotRunning,
     refereeRunning,
-    messages,
-    refereeTarget,
-    sourceReferee,
     aggregateDebate,
     refereeCriteria,
     sessionId,
     recordMetric,
+    pushLiveGen,
+    resolveActiveRefereeSource,
   ]);
 
   const runAbReferee = useCallback(
@@ -2354,12 +2362,12 @@ export default function Home() {
       autopilotRunning,
       refereeRunning,
       messages,
-      refereeTarget,
-      sourceReferee,
       buildAbReport,
       refereeCriteria,
       sessionId,
       recordMetric,
+      pushLiveGen,
+      resolveActiveRefereeSource,
     ]
   );
 

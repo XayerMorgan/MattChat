@@ -171,9 +171,9 @@ curl -s -o /dev/null -w "%{http_code}\n" http://lmstudio.example.com:1234/v1/mod
 ## Features (short)
 
 - **Single**, **Compare A·B**, **Debate**, and **Multi-Model Serial** modes (LCARS Bridge + Classic layouts)
-- **Multi-Model Serial Evaluation** — ask one question to 2–6 models (default 4, one-click Fill 4 / Fill 5) running strictly in serial so LM Studio swaps weights cleanly without VRAM contention
-- **Comparative Telemetry Matrix & AI Quality Judge** — compares total time, TTFT, tok/s, thinking tokens, output tokens, and word count, then scores every model on Time & Efficiency, Level of Thinking, Output Quality, and Comprehensiveness
-- **One-click Export & Reset All** — download consolidated Comparative Reports (`.md`) or session metrics (`.csv`), and clear all chats/runs in one click
+- **Multi-Model Serial Evaluation** — ask one question to 2–6 models (default 4, one-click Fill 4 / Fill 5, plus **Saved Queue Presets**) running strictly in serial so LM Studio swaps weights cleanly without VRAM contention
+- **Sortable Telemetry Matrix, Cross-Run Leaderboard & AI Quality Judge** — sort every run by Total Time, TTFT, tok/s, Thinking tokens, Output tokens, or Words; automatically rank models across multiple runs in a **Cross-Run Model Leaderboard**; score every model on Time & Efficiency, Level of Thinking, Output Quality, and Comprehensiveness
+- **One-click Re-run, Export & Reset All** — re-run any past prompt against your current queue, copy/download Comparative Reports (`.md`), single-run or **All-Runs CSV** telemetry, and clear all chats/runs in one click
 - Streaming + TTFT / duration timing
 - LM Studio local or remote; optional xAI / OpenAI / Gemini / custom
 - Attachments (PDF, DOCX, text, images, audio, video)
@@ -182,9 +182,9 @@ curl -s -o /dev/null -w "%{http_code}\n" http://lmstudio.example.com:1234/v1/mod
 ### Multi-Model Serial Evaluation (4–5+ Models)
 
 1. Open **`04 MULTI-MODEL`** on the LCARS rail (or press **`Alt+4`**).
-2. Click **Scan LM Studio** and use **Fill 4** / **Fill 5** (or pick models per slot, including mixed cloud/local providers). Duplicate selections in the queue are flagged automatically.
+2. Click **Scan LM Studio** and use **Fill 4** / **Fill 5** (or pick models per slot, including mixed cloud/local providers). Save named lineups as **Queue Presets** for 1-click switching. Duplicate selections in the queue are flagged automatically.
 3. Choose a **Quality Judge** model and optionally enable **Thinking Mode** to capture reasoning traces.
-4. Send one prompt — MattChat runs each model in serial with a live elapsed stopwatch, renders newest runs first with a Comparative Telemetry Matrix + **2×2 / Full Width / Tabbed** views, surfaces a **Top Ranked** Judge Scorecard banner, lets you **Retry** any single failed/skipped model, persists your queue & runs safely across reloads, and supports 1-click **Copy Report**, **Report .md**, and **CSV** telemetry export.
+4. Send one prompt — MattChat runs each model in serial with a live elapsed stopwatch, renders newest runs first with a **sortable** Comparative Telemetry Matrix + **2×2 / Full Width / Tabbed** views, surfaces a **Top Ranked** Judge Scorecard banner, aggregates 2+ runs into a **Cross-Run Model Leaderboard**, lets you **Re-run** prompts or **Retry** any single failed/skipped model, persists your queue/presets/runs safely across reloads, and supports 1-click **Copy Report**, **Report .md**, **CSV**, and **Export All CSV**.
 
 ### Keyboard Shortcuts
 

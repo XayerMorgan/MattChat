@@ -110,8 +110,9 @@ const SECTIONS: Section[] = [
         <ol className={styles.steps}>
           <li>
             Click <strong>Scan LM Studio</strong>, then use{" "}
-            <strong>Fill 4</strong> / <strong>Fill 5</strong> or pick models per
-            slot (you can also mix LM Studio with Gemini, OpenAI, or xAI).
+            <strong>Fill 4</strong> / <strong>Fill 5</strong>, pick models per
+            slot (mixing LM Studio with Gemini, OpenAI, or xAI), or save/load
+            reusable <strong>Queue Presets</strong>.
           </li>
           <li>
             Pick a <strong>Quality Judge</strong> model and toggle{" "}
@@ -120,12 +121,15 @@ const SECTIONS: Section[] = [
           </li>
           <li>
             Send your prompt to get a live elapsed stopwatch, a{" "}
-            <strong>Comparative Telemetry Matrix</strong> (Total Time, TTFT,
-            tok/s, Thinking tokens, Words), <strong>2×2 / Full Width / Tabbed</strong>{" "}
-            views, a <strong>Top Ranked Quality Judge Banner</strong>, single-model{" "}
+            <strong>Sortable Comparative Telemetry Matrix</strong> (Total Time,
+            TTFT, tok/s, Thinking tokens, Words),{" "}
+            <strong>2×2 / Full Width / Tabbed</strong> views, a{" "}
+            <strong>Top Ranked Quality Judge Banner</strong>, an automatic{" "}
+            <strong>Cross-Run Model Leaderboard</strong> (with 2+ runs),
+            1-click <strong>Re-run</strong> and single-model{" "}
             <strong>Retry</strong>, reload-safe persistence, and 1-click{" "}
-            <strong>Copy Report</strong>, <strong>Report .md</strong>, or{" "}
-            <strong>CSV</strong> export.
+            <strong>Copy Report</strong>, <strong>Report .md</strong>,{" "}
+            <strong>CSV</strong>, or <strong>Export All CSV</strong>.
           </li>
         </ol>
       </>
