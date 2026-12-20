@@ -15,6 +15,7 @@ import {
 } from "@/lib/providers";
 import {
   computeBenchHighlights,
+  findDuplicateBenchSlots,
   fmtBenchMs,
   fmtBenchTok,
   fmtBenchTps,
@@ -56,6 +57,7 @@ type Props = {
   onExportRun: (runId: string) => void;
   onExportCsv: (runId: string) => void;
   onCopyRun: (runId: string) => Promise<boolean>;
+  onDeleteRun: (runId: string) => void;
   onClearRuns: () => void;
   onPickStarter: (prompt: string) => void;
   onStop: () => void;
@@ -95,6 +97,7 @@ export function MultiBenchPanel(props: Props) {
     onExportRun,
     onExportCsv,
     onCopyRun,
+    onDeleteRun,
     onClearRuns,
     onPickStarter,
     onStop,
@@ -173,6 +176,8 @@ export function MultiBenchPanel(props: Props) {
 
   const judgeCatalog = modelsForProvider(judgeSource.provider);
   const latestRun = runs[runs.length - 1];
+  const duplicateModels = findDuplicateBenchSlots(slots);
+  const orderedRuns = [...runs].reverse();
 
   return (
     <div className={styles.root}>
@@ -468,6 +473,11 @@ export function MultiBenchPanel(props: Props) {
               <span>
                 Models run <strong>strictly in serial</strong> (1 at a time) so LM Studio can swap
                 weights cleanly without VRAM contention.
+                {duplicateModels.length > 0 && (
+                  <strong style={{ color: "var(--warn)", marginLeft: 8 }}>
+                    Duplicate in queue: {duplicateModels.join(", ")}
+                  </strong>
+                )}
               </span>
               <button
                 type="button"
@@ -586,8 +596,8 @@ export function MultiBenchPanel(props: Props) {
         </div>
       )}
 
-      {/* ── Completed & Active Benchmark Runs ── */}
-      {runs.map((run) => {
+      {/* ── Completed & Active Benchmark Runs (newest first) ── */}
+      {orderedRuns.map((run) => {
         const highlights = computeBenchHighlights(run.results);
         const maxTime = Math.max(...run.results.map((r) => r.latencyMs ?? 0), 1);
         const maxTps = Math.max(...run.results.map((r) => r.tokensPerSec ?? 0), 1);
@@ -661,6 +671,16 @@ export function MultiBenchPanel(props: Props) {
                 >
                   <Icon name="download" size={13} />
                   <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.smallBtn}
+                  disabled={running || judgeRunning}
+                  onClick={() => onDeleteRun(run.id)}
+                  title="Delete this benchmark run"
+                  aria-label="Delete this benchmark run"
+                >
+                  <Icon name="trash" size={13} />
                 </button>
               </div>
             </div>

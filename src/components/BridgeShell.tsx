@@ -647,6 +647,7 @@ export function BridgeShell(props: Props) {
             aria-pressed={mode === "single"}
             disabled={autopilotRunning}
             onClick={() => setMode("single")}
+            title="Single chat (Alt+1)"
           >
             <span className={styles.stationLabelWrap}>
               <span className={styles.stationNum}>01</span>
@@ -663,6 +664,7 @@ export function BridgeShell(props: Props) {
             aria-pressed={mode === "ab"}
             disabled={autopilotRunning}
             onClick={() => setMode("ab")}
+            title="Compare Source A vs Source B in parallel (Alt+2)"
           >
             <span className={styles.stationLabelWrap}>
               <span className={styles.stationNum}>02</span>
@@ -679,6 +681,7 @@ export function BridgeShell(props: Props) {
             aria-pressed={mode === "autopilot"}
             disabled={autopilotRunning}
             onClick={() => setMode("autopilot")}
+            title="Autopilot Debate A vs B (Alt+3)"
           >
             <span className={styles.stationLabelWrap}>
               <span className={styles.stationNum}>03</span>
@@ -695,7 +698,7 @@ export function BridgeShell(props: Props) {
             aria-pressed={mode === "bench"}
             disabled={autopilotRunning}
             onClick={() => setMode("bench")}
-            title="Ask one question to 4–5 models in serial with AI Quality Judge"
+            title="Ask one question to 4–5 models in serial with AI Quality Judge (Alt+4)"
           >
             <span className={styles.stationLabelWrap}>
               <span className={styles.stationNum}>04</span>

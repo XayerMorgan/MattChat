@@ -730,4 +730,24 @@ export function buildBenchTelemetryCsv(run: BenchRun): string {
   return lines.join("\r\n") + "\r\n";
 }
 
+/**
+ * Return display names of models that appear more than once in the serial queue.
+ */
+export function findDuplicateBenchSlots(slots: BenchSlot[]): string[] {
+  const seen = new Set<string>();
+  const dupes = new Set<string>();
+  for (const s of slots) {
+    const model = (s.model || "").trim();
+    if (!model) continue;
+    const key = `${s.provider}::${model}`;
+    if (seen.has(key)) {
+      dupes.add(displayModelName(model) || model);
+    } else {
+      seen.add(key);
+    }
+  }
+  return Array.from(dupes);
+}
+
+
 

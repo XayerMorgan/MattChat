@@ -9,6 +9,7 @@ import {
   computeBenchHighlights,
   countWords,
   deserializeBenchState,
+  findDuplicateBenchSlots,
   parseBenchJudgeSummary,
   serializeBenchState,
   type BenchRun,
@@ -19,6 +20,7 @@ import {
   pickBestModel,
 } from "../src/lib/providers";
 import { ThinkingSplitter } from "../src/lib/thinking";
+import { computeSpeedBasis, parseRefereeWinner } from "../src/lib/debate";
 
 function makeResult(overrides: Partial<BenchSlotResult> = {}): BenchSlotResult {
   return {
@@ -246,5 +248,34 @@ describe("ThinkingSplitter streaming parser", () => {
 
     assert.equal(thinking.trim(), "step 1 step 2");
     assert.equal(content.trim(), "Final answer.");
+  });
+});
+
+describe("multiBench duplicate detection & debate helpers", () => {
+  it("detects duplicate provider+model pairs without flagging empty or distinct slots", () => {
+    const dupes = findDuplicateBenchSlots([
+      { id: "1", provider: "lmstudio", model: "org/gemma-3-27b" },
+      { id: "2", provider: "lmstudio", model: "org/qwen3.8-27b" },
+      { id: "3", provider: "lmstudio", model: "org/gemma-3-27b" },
+      { id: "4", provider: "lmstudio", model: "" },
+    ]);
+    assert.deepEqual(dupes, ["gemma-3-27b"]);
+  });
+
+  it("computes objective speed winner between Side A and Side B", () => {
+    const res = computeSpeedBasis(
+      { label: "FastModel", durationMs: 1200, answerTtftMs: 200, tokensPerSec: 95 },
+      { label: "SlowModel", durationMs: 4800, answerTtftMs: 900, tokensPerSec: 30 }
+    );
+    assert.equal(res.overallSpeedWinner, "a");
+    assert.equal(res.durationWinner, "a");
+    assert.equal(res.throughputWinner, "a");
+  });
+
+  it("parses AI Referee winner strings accurately", () => {
+    assert.equal(parseRefereeWinner("Winner: Session A (gemma-3-27b)"), "a");
+    assert.equal(parseRefereeWinner("**Winner:** Session B (`qwen3.8`)"), "b");
+    assert.equal(parseRefereeWinner("Winner: Tie"), "tie");
+    assert.equal(parseRefereeWinner("No verdict yet"), undefined);
   });
 });

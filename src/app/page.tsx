@@ -3563,6 +3563,11 @@ export default function Home() {
     ]
   );
 
+  const deleteBenchRun = useCallback((runId: string) => {
+    setBenchRuns((prev) => prev.filter((r) => r.id !== runId));
+    setStatus("Benchmark run removed.");
+  }, []);
+
   const exportBenchRun = useCallback((runId: string) => {
     const target = benchRunsRef.current.find((r) => r.id === runId);
     if (!target) return;
@@ -5063,6 +5068,7 @@ export default function Home() {
       onExportRun={exportBenchRun}
       onExportCsv={exportBenchCsv}
       onCopyRun={copyBenchRun}
+      onDeleteRun={deleteBenchRun}
       onClearRuns={resetAllChats}
       onPickStarter={(p) => setInput(p)}
       onStop={stopCurrentRun}
