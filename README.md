@@ -181,10 +181,17 @@ curl -s -o /dev/null -w "%{http_code}\n" http://lmstudio.example.com:1234/v1/mod
 
 ### Multi-Model Serial Evaluation (4–5+ Models)
 
-1. Open **`04 MULTI-MODEL`** on the LCARS rail (or **Multi-Model** in Classic).
-2. Click **Scan LM Studio** and use **Fill 4** / **Fill 5** (or pick models per slot, including mixed cloud/local providers).
+1. Open **`04 MULTI-MODEL`** on the LCARS rail (or press **`Alt+4`**).
+2. Click **Scan LM Studio** and use **Fill 4** / **Fill 5** (or pick models per slot, including mixed cloud/local providers). Duplicate selections in the queue are flagged automatically.
 3. Choose a **Quality Judge** model and optionally enable **Thinking Mode** to capture reasoning traces.
-4. Send one prompt — MattChat runs each model in serial, builds a comparative telemetry table + 2×2 / Full Width / Tabbed comparison view, runs the AI Quality Judge scorecard, and lets you export the full **Comparative Report .md**.
+4. Send one prompt — MattChat runs each model in serial with a live elapsed stopwatch, renders newest runs first with a Comparative Telemetry Matrix + **2×2 / Full Width / Tabbed** views, surfaces a **Top Ranked** Judge Scorecard banner, lets you **Retry** any single failed/skipped model, persists your queue & runs safely across reloads, and supports 1-click **Copy Report**, **Report .md**, and **CSV** telemetry export.
+
+### Keyboard Shortcuts
+
+- **`Alt+1` / `Alt+2` / `Alt+3` / `Alt+4`** — switch between Chat, Compare A·B, Debate, and Multi-Model
+- **`/`** — focus the prompt composer
+- **`?`** — open in-app Help
+- **`Esc`** — stop active generation or close open dialogs
 
 ---
 
@@ -215,5 +222,7 @@ Optional env overrides (also gitignored via `.env*`):
 npm install
 cp .env.local.example .env.local   # Windows: copy .env.local.example .env.local
 npm run dev                        # http://localhost:3000
+npm test                           # run automated unit tests (node --test)
+npm run lint                       # ESLint check
 npm run build && npm start         # production-style local run
 ```

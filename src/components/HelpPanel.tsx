@@ -119,11 +119,13 @@ const SECTIONS: Section[] = [
             evaluated.
           </li>
           <li>
-            Send your prompt to get a <strong>Comparative Telemetry Matrix</strong>{" "}
-            (Total Time, TTFT, tok/s, Thinking tokens, Words), switch between{" "}
-            <strong>2×2 Grid / Full Width / Tabbed</strong> views, review the{" "}
-            <strong>Quality Judge Scorecard</strong> (Time, Thinking, Quality,
-            Comprehensiveness), and export as <strong>Comparative Report .md</strong>.
+            Send your prompt to get a live elapsed stopwatch, a{" "}
+            <strong>Comparative Telemetry Matrix</strong> (Total Time, TTFT,
+            tok/s, Thinking tokens, Words), <strong>2×2 / Full Width / Tabbed</strong>{" "}
+            views, a <strong>Top Ranked Quality Judge Banner</strong>, single-model{" "}
+            <strong>Retry</strong>, reload-safe persistence, and 1-click{" "}
+            <strong>Copy Report</strong>, <strong>Report .md</strong>, or{" "}
+            <strong>CSV</strong> export.
           </li>
         </ol>
       </>
@@ -368,6 +370,11 @@ const SECTIONS: Section[] = [
           <li>
             Keys live in gitignored <code>config/api-keys.json</code> or env —
             never commit secrets.
+          </li>
+          <li>
+            Shortcuts: <kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>4</kbd> switch modes,{" "}
+            <kbd>/</kbd> focuses the composer, <kbd>?</kbd> opens Help, and{" "}
+            <kbd>Esc</kbd> stops generation.
           </li>
           <li>
             Hard refresh (<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) after
