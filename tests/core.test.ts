@@ -4,6 +4,16 @@ import assert from "node:assert/strict";
 
 import { APP_VERSION } from "../src/lib/appMeta";
 import {
+  dataUrlToBase64,
+  formatBytes,
+  truncateText,
+} from "../src/lib/attachments";
+import {
+  PERSONALITIES,
+  composeSystemPrompt,
+  resolvePersonalitySystem,
+} from "../src/lib/personalities";
+import {
   BUILTIN_BENCH_SUITES,
   MAX_BENCH_PRESETS,
   MAX_BENCH_SUITE_PROMPTS,
@@ -703,5 +713,39 @@ describe("undo delete restore & leaderboard markdown export", () => {
     const md = buildBenchLeaderboardMarkdown([r1]);
     assert.match(md, /## MattChat Cross-Run Model Leaderboard \(1 Runs\)/);
     assert.match(md, /\| ★ #1 \| `gemma-3-27b` \|/);
+  });
+});
+
+describe("personalities & attachments pure helpers", () => {
+  it("resolves none, custom, random_each, and fixed personalities cleanly", () => {
+    assert.ok(PERSONALITIES.length >= 10);
+    assert.equal(resolvePersonalitySystem("none").system, "");
+    const custom = resolvePersonalitySystem("custom", "Speak like a pirate");
+    assert.equal(custom.id, "custom");
+    assert.equal(custom.system, "Speak like a pirate");
+
+    const rand = resolvePersonalitySystem("random_each");
+    assert.ok(rand.system.length > 10);
+
+    const composed = composeSystemPrompt("Base rule.", "engineer");
+    assert.match(composed.system, /Base rule\./);
+    assert.match(composed.system, /Senior engineer/);
+  });
+
+  it("formats attachment byte sizes, truncates long text, and strips dataUrl prefixes", () => {
+    assert.equal(formatBytes(512), "512 B");
+    assert.equal(formatBytes(2048), "2.0 KB");
+    assert.equal(formatBytes(3 * 1024 * 1024), "3.0 MB");
+
+    const short = truncateText("hello", 10);
+    assert.equal(short.truncated, false);
+    assert.equal(short.text, "hello");
+
+    const long = truncateText("x".repeat(50), 10);
+    assert.equal(long.truncated, true);
+    assert.match(long.text, /40 characters omitted/);
+
+    assert.equal(dataUrlToBase64("data:audio/wav;base64,QUJD"), "QUJD");
+    assert.equal(dataUrlToBase64("RAWBASE64"), "RAWBASE64");
   });
 });

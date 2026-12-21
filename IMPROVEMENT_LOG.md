@@ -19,30 +19,30 @@
 .\node_modules\.bin\tsc.cmd --noEmit; .\node_modules\.bin\eslint.cmd src; node --import ./tests/ts-resolve-hook.mjs --test tests/*.test.ts; .\node_modules\.bin\next.cmd build; node scripts/smoke-check.mjs
 ```
 
-## Metrics Comparison (`BASELINE_SHA: fe5ae34` → Final `v0.5.0`)
-| Metric | Baseline (`fe5ae34` / `v0.4.0`) | Final (`v0.5.0`) |
+## Metrics Comparison (`BASELINE_SHA: a7eee31` → Final `v0.6.0`)
+| Metric | Baseline (`a7eee31` / `v0.5.0`) | Final (`v0.6.0`) |
 |---|---|---|
-| Visible Version QC | `v0.4.0` | **`v0.5.0`** (`package.json`, `appMeta.ts`, LCARS/Classic headers, Help modal, live `GET /api/status` verified) |
-| `tsc --noEmit` | PASS (`0` errors, `2,766 ms`) | PASS (`0` errors, `2,155 ms`) |
-| `eslint src` | PASS (`0` errors, `5` warnings) | **PASS (`0` errors, `5` warnings, `0` hook warnings)** |
-| `next build` | PASS (`0` warnings, `9,332 ms`) | PASS (**`0` warnings, `7,644 ms`**) |
-| Automated Unit Tests | `23/23` passing (`9` suites, `163 ms`) | **`29/29` passing (`12` suites, `~157 ms`)** |
-| Live Headless HTTP Smoke | None | **PASS (`boot=571 ms`, `GET /` `200`, `GET /api/status` `v0.5.0`, `POST /api/chat` hostile `400/400`)** |
+| Visible Version QC | `v0.5.0` | **`v0.6.0`** (`package.json`, `appMeta.ts`, LCARS/Classic headers, Help modal, live `GET /api/status` verified) |
+| `tsc --noEmit` | PASS (`0` errors, `2,155 ms`) | PASS (`0` errors) |
+| `eslint src` | PASS (`0` errors, `5` warnings, `0` hook warnings) | **PASS (`0` errors, `5` warnings, `0` hook warnings)** |
+| `next build` | PASS (`0` warnings, `7,644 ms`) | PASS (**`0` warnings**) |
+| Automated Unit Tests | `29/29` passing (`12` suites, `154 ms`) | **`35/35` passing (`15` suites)** across `11` core libraries |
+| Live Headless HTTP Smoke | `4/4` checks (`boot=547 ms`) | **`7/7` checks** (`GET /`, `/api/status`, `/api/admin/status`, `/api/keys` secret-masking invariant, `/api/chat` `400/400`, `/api/extract` `400`) |
 | Dependencies | `6` runtime, `5` dev | `6` runtime, `5` dev (zero added) |
 
 ## Scorecard (1–10, Evidence-Capped)
 | Dimension | Baseline | Final | Hard Evidence |
 |---|---|---|---|
-| 1. Core Value | 9 | 10 | Full local-LLM eval harness: Single, A/B, Debate, Multi-Model Serial, **Multi-Prompt Eval Suites (Batch Runner)**, **Cross-Run Leaderboard**, **JSON Team Sync**, and **Live Run Filter**; `29/29` unit tests + live HTTP smoke passing |
-| 2. UX & Flow | 9 | 9 | 1-click curated 3-prompt Eval Suites + custom `---` batch runner, live Run Filter with empty-state reset, 1-click JSON Import/Export |
-| 3. Visual Craft | 7 | 7 | Verified LCARS layout (`final_step_16.png`); Eval Suite drawer & Filter bar verified via `tsc` + `next build` + live SSR `200` (live visual diff `UNVERIFIED` in headless passes) |
+| 1. Core Value | 10 | 10 | Complete local-LLM eval suite: Single, A/B, Debate, Multi-Model Serial, Multi-Prompt Eval Suites, Cross-Run Leaderboard, **Response Diff vs. Top Ranked**, JSON Sync, and Run Filter; `35/35` unit tests + `7/7` live HTTP smoke |
+| 2. UX & Flow | 9 | 10 | Added **Non-Destructive Undo Delete** (8s restore at exact index) and 1-click **Copy Leaderboard Markdown** for Slack/Notion/PRs; zero confirmation modals |
+| 3. Visual Craft | 7 | 7 | Verified LCARS layout (`final_step_16.png`); Diff viewer & Undo banner verified via `tsc` + `next build` + live SSR `200` (live visual diff `UNVERIFIED` in headless passes) |
 | 4. Sound & Feedback | N/A | N/A | Silent productivity web app |
-| 5. Performance | 8 | 9 | Live production `next start` cold boot verified at **`571 ms`**, `10,000`-row leaderboard in `5.4 ms`, `next build` `7.6 s`, `0` hook warnings |
-| 6. Code & Asset Health | 9 | 9 | `29/29` automated tests across `9` core libraries (`multiBench`, `providers`, `thinking`, `debate`, `simpleMarkdown`, `sessionMetrics`, `speed`, `time`, `tokens`) + zero-dependency headless `scripts/smoke-check.mjs` |
-| 7. Resilience & Data Safety | 9 | 10 | Live hostile HTTP `400` checks on `/api/chat` (malformed JSON + empty messages), corrupt-JSON recovery on imported bundles, deduplicated merges, and LM Studio `loadedContextLength` token-budget clamp tests |
-| 8. Accessibility | 8 | 8 | `aria-label` on Run Filter & Eval Suites drawer, `role="status"` import feedback, `aria-sort` column headers, full keyboard shortcuts |
-| 9. Identity | 8 | 8 | Preserved LCARS Bridge console, Professor Charlie mascot, and **`v0.5.0`** QC badge verified live on `/api/status` |
-| 10. Signature Wow | 9 | 10 | Hands-free **Multi-Prompt Eval Suites** feeding directly into the live **Cross-Run Model Leaderboard** with 1-click **Export All CSV** & **Team JSON Sync** |
+| 5. Performance | 9 | 9 | `5,000`-line `computeTextDiff` O(N) fallback runs in **`3.1 ms`**, `10,000`-row leaderboard in `5.9 ms`, live `next start` boot `~550 ms`, `0` hook warnings |
+| 6. Code & Asset Health | 9 | 10 | `35/35` automated tests across `11` core libraries (`multiBench`, `textDiff`, `providers`, `thinking`, `debate`, `simpleMarkdown`, `sessionMetrics`, `speed`, `time`, `tokens`, `personalities`, `attachments`) + `7/7` live HTTP smoke |
+| 7. Resilience & Data Safety | 10 | 10 | Live `/api/keys` secret-masking assertion (`"apiKey" in slot === false`), live `/api/extract` `400` check, non-destructive Undo Delete, and O(N) diff guard for huge responses |
+| 8. Accessibility | 8 | 8 | `role="status"` + `aria-live="polite"` Undo banner, `aria-label` on Diff viewer, `aria-sort` columns, full keyboard shortcuts |
+| 9. Identity | 8 | 8 | Preserved LCARS Bridge console, Professor Charlie mascot, and **`v0.6.0`** QC badge verified live on `/api/status` |
+| 10. Signature Wow | 10 | 10 | 1-click **Line Diff vs. Top Ranked** with similarity % & `+/-` counts right on every model card, paired with Multi-Prompt Eval Suites and Cross-Run Leaderboard |
 
 ## Active Playbook
 1. Always run `tsc --noEmit`, `eslint src`, `node --import ./tests/ts-resolve-hook.mjs --test tests/*.test.ts`, `next build`, and `node scripts/smoke-check.mjs` headlessly before keeping any change.
@@ -54,6 +54,7 @@
 7. *(Added Run 2 / Pass 1)* Every release version bump MUST be validated by an automated test asserting `APP_VERSION === package.json.version` and exposed on `/api/status` so local and LAN builds are self-verifying.
 8. *(Added Run 2 / Pass 3)* Pass primitive fields rather than whole state objects into `useEffect`/`useCallback` helpers to satisfy `react-hooks/exhaustive-deps` without introducing unnecessary re-runs.
 9. *(Added Run 3 / Pass 3)* Spawn Node child processes via `process.execPath` directly (never `shell: true` on `.cmd` shims) in headless smoke scripts to prevent `DEP0190` warnings and shell injection vectors.
+10. *(Added Run 4 / Pass 3)* Enforce security invariants (such as `/api/keys` never leaking raw `apiKey` values) directly in live HTTP smoke tests so regressions fail loudly before push.
 
 ## Pass History
 - **Run 1 · Pass 1 (`a65efe2`, `a914296`, `cd567de`):** Fixed `metadataBase` build warning (`1 → 0`), removed 3 unused variables, added reload-safe Multi-Model persistence + single-slot Retry + live elapsed stopwatch + parsed Quality Judge Scorecard banner, and created `tests/core.test.ts` (`10/10` pass).
@@ -64,4 +65,7 @@
 - **Run 2 · Pass 3 (`fe5ae34`):** Eliminated all `5` `react-hooks/exhaustive-deps` warnings in `src/app/page.tsx` (`eslint` warnings `10 → 5`, `0` hook warnings), added `sessionMetrics` export & `10,000`-row Leaderboard stress tests (`23/23` pass in `163 ms`), and synced `README.md`, `HelpPanel.tsx`, and `IMPROVEMENT_LOG.md`.
 - **Run 3 · Pass 1 (`a99f7ff`):** Bumped visible version QC to **`v0.5.0`** and shipped **Multi-Prompt Eval Suites (Batch Runner)** with 3 curated packs + custom multi-prompt parser (`parseBenchSuitePrompts`, `runMultiBenchSuite`, live `Suite X/Y` progress pill) (`24/24` pass).
 - **Run 3 · Pass 2 (`b69d335`):** Added live **Benchmark Run Search/Filter** (`filterBenchRuns`) and lossless **JSON Bundle Export / Import** (`serializeBenchRunsBundle`, `parseBenchRunsBundle`, `mergeBenchRuns`) for team benchmark sharing (`26/26` pass).
-- **Run 3 · Pass 3 (final):** Built zero-dependency headless HTTP smoke check (`scripts/smoke-check.mjs` / `npm run smoke`, `boot=571 ms`, live `GET /` `200`, `GET /api/status` `v0.5.0`, hostile `POST /api/chat` `400/400`), added `speed.ts`/`time.ts`/`tokens.ts` unit tests (`29/29` pass), and synced `README.md`, `HelpPanel.tsx`, and `IMPROVEMENT_LOG.md`.
+- **Run 3 · Pass 3 (`a7eee31`):** Built zero-dependency headless HTTP smoke check (`scripts/smoke-check.mjs` / `npm run smoke`, `boot=547 ms`, live `GET /` `200`, `GET /api/status` `v0.5.0`, hostile `POST /api/chat` `400/400`), added `speed.ts`/`time.ts`/`tokens.ts` unit tests (`29/29` pass), and synced docs.
+- **Run 4 · Pass 1 (`6c71d41`):** Bumped visible version QC to **`v0.6.0`** and built zero-dependency line-level LCS diff engine (`src/lib/textDiff.ts` with `O(N)` fallback for >400 lines, `5,000`-line diff in `3.1 ms`) + 1-click **Diff vs. Top Ranked** toggle on every completed model card (`31/31` pass).
+- **Run 4 · Pass 2 (`1b9b8b9`):** Added **Non-Destructive Undo Delete** (`restoreBenchRunAt` + 8s Undo banner) and 1-click **Copy Leaderboard Markdown** (`buildBenchLeaderboardMarkdown`) (`33/33` pass).
+- **Run 4 · Pass 3 (final):** Expanded live headless HTTP smoke check to `7/7` endpoints (adding `/api/admin/status`, `/api/keys` secret-masking invariant, and `/api/extract` `400`), added `personalities.ts` & `attachments.ts` unit tests (`35/35` pass), and synced `README.md`, `HelpPanel.tsx`, and `IMPROVEMENT_LOG.md`.

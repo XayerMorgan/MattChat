@@ -90,8 +90,35 @@ try {
   });
   assert.equal(emptyMsgRes.status, 400, "Empty messages should return 400");
 
+  // 5. Live /api/admin/status capacity check
+  const adminRes = await fetch(`${BASE}/api/admin/status`);
+  assert.equal(adminRes.status, 200, "GET /api/admin/status should return 200 in local mode");
+  const adminJson = await adminRes.json();
+  assert.equal(typeof adminJson.activeConnections, "number");
+  assert.equal(typeof adminJson.maxConnections, "number");
+  assert.ok(Array.isArray(adminJson.connections));
+
+  // 6. Live /api/keys security invariant check (masked only, never raw apiKey)
+  const keysRes = await fetch(`${BASE}/api/keys`);
+  assert.equal(keysRes.status, 200, "GET /api/keys should return 200");
+  const keysJson = await keysRes.json();
+  assert.equal(keysJson.ok, true);
+  assert.equal(keysJson.storage?.gitignored, true);
+  assert.ok(Array.isArray(keysJson.slots));
+  for (const slot of keysJson.slots) {
+    assert.equal("apiKey" in slot, false, "GET /api/keys must never leak raw apiKey");
+  }
+
+  // 7. Hostile /api/extract missing file check
+  const emptyForm = new FormData();
+  const extractRes = await fetch(`${BASE}/api/extract`, {
+    method: "POST",
+    body: emptyForm,
+  });
+  assert.equal(extractRes.status, 400, "POST /api/extract without file should return 400");
+
   console.log(
-    `SMOKE PASS: boot=${bootMs}ms · GET / (200) · GET /api/status (v${statusJson.version}) · POST /api/chat hostile checks (400/400)`
+    `SMOKE PASS (7/7): boot=${bootMs}ms · GET / (200) · /api/status (v${statusJson.version}) · /api/admin/status (200) · /api/keys (masked) · /api/chat (400/400) · /api/extract (400)`
   );
 } finally {
   shutdown();
