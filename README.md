@@ -227,3 +227,20 @@ npm run lint                       # ESLint check
 npm run build && npm run smoke     # production build + headless HTTP smoke check
 npm start                          # production-style local run
 ```
+
+---
+
+## Desktop App (Electron — Windows & macOS)
+
+MattChat ships with a self-contained Electron desktop wrapper (`electron/main.cjs`, `electron/preload.cjs`) that bundles the standalone Next.js server using Electron's embedded Node runtime — end-users do **not** need Node.js installed. API keys are saved per-user in `%APPDATA%\MattChat\config\api-keys.json` (Windows) or `~/Library/Application Support/MattChat/config/api-keys.json` (macOS).
+
+```bash
+# Run desktop app against a running local server (http://localhost:3000)
+npm run electron:dev
+
+# Package Windows installers (.exe NSIS + portable .exe → dist-electron/)
+npm run electron:build:win
+
+# Package macOS bundles (.dmg + .zip for arm64 & x64 → dist-electron/, run on macOS)
+npm run electron:build:mac
+```

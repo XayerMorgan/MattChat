@@ -128,7 +128,11 @@ export type KeySlotPublic = {
   label?: string;
 };
 
-const STORE_PATH = path.join(process.cwd(), "config", "api-keys.json");
+const STORE_PATH = path.join(
+  process.env.MATTCHAT_DATA_DIR || process.cwd(),
+  "config",
+  "api-keys.json"
+);
 
 /** Absolute path to the secrets file (server-only; never send full secrets to client). */
 export function getKeyStorePath(): string {

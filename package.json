@@ -1,6 +1,9 @@
 {
   "name": "mattchat",
   "version": "0.7.0",
+  "description": "MattChat — Local-first AI chat, A/B, Debate, and Multi-Model Serial Evaluation",
+  "author": "MattChat",
+  "main": "electron/main.cjs",
   "private": true,
   "scripts": {
     "dev": "next dev --port 3000 --webpack",
@@ -16,7 +19,79 @@
     "dev:turbo": "next dev --port 3000 --turbopack",
     "test": "node --import ./tests/ts-resolve-hook.mjs --test tests/*.test.ts",
     "smoke": "node scripts/smoke-check.mjs",
-    "lint": "eslint"
+    "lint": "eslint",
+    "electron:dev": "electron .",
+    "electron:prepare": "node scripts/prepare-electron.mjs",
+    "electron:build:win": "node scripts/prepare-electron.mjs && electron-builder --win",
+    "electron:build:mac": "node scripts/prepare-electron.mjs && electron-builder --mac",
+    "electron:build": "node scripts/prepare-electron.mjs && electron-builder"
+  },
+  "build": {
+    "appId": "com.mattchat.desktop",
+    "productName": "MattChat",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "electron-standalone",
+        "to": "standalone",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "src/app/favicon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "artifactName": "${productName}-${version}-Setup-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-Portable-${arch}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "icon": "public/professor-charlie.png",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    }
   },
   "dependencies": {
     "mammoth": "^1.12.0",
@@ -31,6 +106,8 @@
     "@types/node": "^20.19.43",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "eslint": "^9",
     "eslint-config-next": "16.2.11",
     "typescript": "^5"
