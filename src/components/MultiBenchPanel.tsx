@@ -14,10 +14,13 @@ import {
   type SourceConfig,
 } from "@/lib/providers";
 import { computeTextDiff } from "@/lib/textDiff";
+import { APP_VERSION } from "@/lib/appMeta";
 import {
+  BENCH_CUSTOM_SUITE_STORAGE_KEY,
   BENCH_PRESETS_STORAGE_KEY,
   BUILTIN_BENCH_SUITES,
   MAX_BENCH_PRESETS,
+  buildBenchLeaderboardHtml,
   buildBenchLeaderboardMarkdown,
   computeBenchHighlights,
   computeBenchLeaderboard,
@@ -150,7 +153,14 @@ export function MultiBenchPanel(props: Props) {
   });
   const [presetName, setPresetName] = useState("");
   const [suiteOpen, setSuiteOpen] = useState(false);
-  const [customSuiteText, setCustomSuiteText] = useState("");
+  const [customSuiteText, setCustomSuiteText] = useState(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      return window.localStorage.getItem(BENCH_CUSTOM_SUITE_STORAGE_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
   const [runFilter, setRunFilter] = useState("");
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [leaderboardCopied, setLeaderboardCopied] = useState(false);
@@ -181,6 +191,28 @@ export function MultiBenchPanel(props: Props) {
       window.setTimeout(() => setLeaderboardCopied(false), 1800);
     } catch {
       /* ignore clipboard error */
+    }
+  };
+
+  const handleDownloadLeaderboardHtml = () => {
+    const html = buildBenchLeaderboardHtml(runs, APP_VERSION);
+    if (!html) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `mattchat-leaderboard-${stamp}.html`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const updateCustomSuiteText = (val: string) => {
+    setCustomSuiteText(val);
+    try {
+      window.localStorage.setItem(BENCH_CUSTOM_SUITE_STORAGE_KEY, val);
+    } catch {
+      /* ignore quota error */
     }
   };
   const customSuitePrompts = parseBenchSuitePrompts(customSuiteText);
@@ -469,25 +501,37 @@ export function MultiBenchPanel(props: Props) {
                 disabled={running || judgeRunning}
                 placeholder="Or paste custom prompts here (one per line, or separate multi-line prompts with a line containing ---)…"
                 value={customSuiteText}
-                onChange={(e) => setCustomSuiteText(e.target.value)}
+                onChange={(e) => updateCustomSuiteText(e.target.value)}
               />
               <div className={styles.suiteCustomActions}>
                 <span className={styles.setupSub}>
                   {customSuitePrompts.length > 0
-                    ? `${customSuitePrompts.length} prompt${customSuitePrompts.length === 1 ? "" : "s"} detected (max 20)`
-                    : "Enter 2+ prompts to batch-evaluate your queue"}
+                    ? `${customSuitePrompts.length} prompt${customSuitePrompts.length === 1 ? "" : "s"} detected (max 20 · auto-saved)`
+                    : "Enter 2+ prompts to batch-evaluate your queue (auto-saved locally)"}
                 </span>
-                <button
-                  type="button"
-                  className={`${styles.smallBtn} ${styles.smallBtnAccent}`}
-                  disabled={running || judgeRunning || customSuitePrompts.length === 0}
-                  onClick={() => {
-                    setSuiteOpen(false);
-                    onRunSuite(customSuitePrompts, `Custom Suite (${customSuitePrompts.length})`);
-                  }}
-                >
-                  Run Custom Suite ({customSuitePrompts.length})
-                </button>
+                <div className={styles.runHeaderActions}>
+                  {customSuiteText.trim() && (
+                    <button
+                      type="button"
+                      className={styles.smallBtn}
+                      disabled={running || judgeRunning}
+                      onClick={() => updateCustomSuiteText("")}
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`${styles.smallBtn} ${styles.smallBtnAccent}`}
+                    disabled={running || judgeRunning || customSuitePrompts.length === 0}
+                    onClick={() => {
+                      setSuiteOpen(false);
+                      onRunSuite(customSuitePrompts, `Custom Suite (${customSuitePrompts.length})`);
+                    }}
+                  >
+                    Run Custom Suite ({customSuitePrompts.length})
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -912,6 +956,16 @@ export function MultiBenchPanel(props: Props) {
               >
                 <Icon name={leaderboardCopied ? "check" : "copy"} size={13} />
                 <span>{leaderboardCopied ? "Copied MD" : "Copy Leaderboard"}</span>
+              </button>
+              <button
+                type="button"
+                className={styles.smallBtn}
+                disabled={running}
+                onClick={handleDownloadLeaderboardHtml}
+                title="Download standalone dark-mode HTML Leaderboard + Pareto Chart report"
+              >
+                <Icon name="file" size={13} />
+                <span>HTML Report</span>
               </button>
               <button
                 type="button"

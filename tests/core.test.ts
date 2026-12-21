@@ -21,6 +21,7 @@ import {
   buildAllBenchRunsCsv,
   buildBenchComparativeMarkdown,
   buildBenchJudgeMessages,
+  buildBenchLeaderboardHtml,
   buildBenchLeaderboardMarkdown,
   buildBenchTelemetryCsv,
   computeBenchHighlights,
@@ -813,5 +814,25 @@ describe("Pareto Speed-vs-Quality frontier plot", () => {
       ["smart", "fast"]
     );
     assert.equal(plot.points.find((p) => p.displayName === "dominated")?.isPareto, false);
+  });
+
+  it("generates a self-contained HTML Leaderboard report with XSS escaping", () => {
+    assert.equal(buildBenchLeaderboardHtml([], APP_VERSION), "");
+    const r1: BenchRun = {
+      id: "h1",
+      prompt: "Test",
+      startedIso: "2026-12-20T12:00:00Z",
+      fastMode: true,
+      results: [
+        makeResult({ model: "<img onerror=alert(1)>", tokensPerSec: 90 }),
+        makeResult({ slotId: "s2", model: "qwen3.8-27b", tokensPerSec: 60 }),
+      ],
+    };
+    const html = buildBenchLeaderboardHtml([r1], APP_VERSION);
+    assert.match(html, /<!doctype html>/i);
+    assert.match(html, new RegExp(`v${APP_VERSION.replace(/\./g, "\\.")}`));
+    assert.doesNotMatch(html, /<img onerror=/);
+    assert.match(html, /&lt;img onerror=alert\(1\)&gt;/);
+    assert.match(html, /<svg viewBox="0 0 640 190"/);
   });
 });

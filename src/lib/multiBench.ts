@@ -1308,5 +1308,92 @@ export function computeBenchParetoPlot(
   };
 }
 
+export const BENCH_CUSTOM_SUITE_STORAGE_KEY = "mattchat.multiBench.customSuite.v1";
+
+function escHtml(s: string): string {
+  return (s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Generate a self-contained, offline-ready dark-mode HTML executive report
+ * containing the Cross-Run Model Leaderboard table and inline SVG Pareto chart.
+ */
+export function buildBenchLeaderboardHtml(
+  runs: BenchRun[],
+  appVersion: string
+): string {
+  const board = computeBenchLeaderboard(runs);
+  if (!board.length) return "";
+  const pareto = computeBenchParetoPlot(board);
+
+  const tableRows = board
+    .map((r, idx) => {
+      const prov = PROVIDER_META[r.provider]?.shortName || r.provider;
+      const judge = r.avgJudgePct != null ? `${r.avgJudgePct.toFixed(1)}%` : "—";
+      const wins = r.judgeWins > 0 ? String(r.judgeWins) : "—";
+      return `<tr><td><strong>${idx === 0 ? "★ #1" : `#${idx + 1}`}</strong></td><td><code>${escHtml(r.displayName)}</code></td><td>${escHtml(prov)}</td><td>${r.completed}/${r.runs}</td><td>${judge}</td><td>${wins}</td><td>${r.passRate}%</td><td>${escHtml(fmtBenchMs(r.avgLatencyMs))}</td><td>${escHtml(fmtBenchMs(r.avgTtftMs))}</td><td>${escHtml(fmtBenchTps(r.avgTps))}</td></tr>`;
+    })
+    .join("\n");
+
+  const svgSection = pareto
+    ? `<section class="card"><h2>Pareto Frontier · Speed (tok/s) vs. ${escHtml(pareto.yAxisLabel)}</h2><svg viewBox="0 0 640 190" style="width:100%;height:auto;max-height:220px;display:block">${
+        pareto.frontier.length >= 2
+          ? `<polyline fill="none" stroke="#4ade80" stroke-width="2" stroke-dasharray="5 3" points="${pareto.frontier
+              .map((p) => `${(62 + (p.xPct / 100) * 535).toFixed(1)},${(155 - (p.yPct / 100) * 130).toFixed(1)}`)
+              .join(" ")}" />`
+          : ""
+      }${pareto.points
+        .map((p) => {
+          const cx = 62 + (p.xPct / 100) * 535;
+          const cy = 155 - (p.yPct / 100) * 130;
+          return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${p.isPareto ? 6 : 4.5}" fill="${p.isPareto ? "#4ade80" : "#60a5fa"}" /><text x="${(cx + (cx > 500 ? -8 : 8)).toFixed(1)}" y="${(cy + 3).toFixed(1)}" text-anchor="${cx > 500 ? "end" : "start"}" font-size="11" fill="#e5e5e5">${escHtml(p.isPareto ? `★ ${p.displayName}` : p.displayName)}</text>`;
+        })
+        .join("")}</svg></section>`
+    : "";
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>MattChat v${escHtml(appVersion)} — Cross-Run Model Leaderboard</title>
+<style>
+  body { margin:0; padding:28px; background:#141312; color:#f4efe6; font-family:system-ui,-apple-system,sans-serif; }
+  .wrap { max-width:1040px; margin:0 auto; display:flex; flex-direction:column; gap:18px; }
+  h1 { margin:0; font-size:22px; }
+  h2 { margin:0 0 10px; font-size:14px; color:#c8bfb3; text-transform:uppercase; letter-spacing:.05em; }
+  .meta { color:#a89f93; font-size:13px; }
+  .card { background:#1d1c1b; border:1px solid #35312c; border-radius:14px; padding:16px 18px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #2c2824; }
+  th { color:#a89f93; font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
+  code { font-family:ui-monospace,monospace; background:#262422; padding:2px 6px; border-radius:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>MattChat Cross-Run Model Leaderboard</h1>
+    <div class="meta">Version v${escHtml(appVersion)} · ${runs.length} Benchmark Runs · Exported ${escHtml(new Date().toISOString())}</div>
+  </header>
+  <section class="card">
+    <h2>Ranked Model Telemetry</h2>
+    <table>
+      <thead><tr><th>Rank</th><th>Model</th><th>Provider</th><th>Runs</th><th>Judge Avg</th><th>Wins</th><th>Pass Rate</th><th>Avg Time</th><th>Avg TTFT</th><th>Avg Speed</th></tr></thead>
+      <tbody>${tableRows}</tbody>
+    </table>
+  </section>
+  ${svgSection}
+</div>
+</body>
+</html>
+`;
+}
+
 
 
