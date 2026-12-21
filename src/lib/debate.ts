@@ -1,6 +1,7 @@
 /** Debate & A/B aggregation, speed-equation calculation, and AI Referee helpers. */
 
 import type { ChatMessage } from "./providers";
+import { markdownToHtml, sanitizeHtml } from "./simpleMarkdown";
 
 export type DebateConviction = "inviolable" | "firm" | "standard";
 
@@ -945,4 +946,241 @@ export function parseRefereeWinner(
   if (side === "b") return "b";
   if (match[3]) return "tie";
   return undefined;
+}
+
+export type DebateArticleTurn = {
+  turn: number;
+  speaker: "a" | "b";
+  personaName: string;
+  model: string;
+  content: string;
+  durationMs?: number | null;
+  ttftMs?: number | null;
+  tokensPerSec?: number | null;
+  error?: string;
+};
+
+export type DebateArticleOptions = {
+  topic: string;
+  appVersion: string;
+  convictionLabel: string;
+  sideA: {
+    personaName: string;
+    model: string;
+    provider: string;
+    stance?: string;
+  };
+  sideB: {
+    personaName: string;
+    model: string;
+    provider: string;
+    stance?: string;
+  };
+  turns: DebateArticleTurn[];
+  verdict?: {
+    model?: string;
+    winner?: "a" | "b" | "tie";
+    content: string;
+    durationMs?: number | null;
+  } | null;
+};
+
+function escArticleHtml(s: string): string {
+  return (s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Build an editorial Markdown article containing the Debate Matchup,
+ * AI Referee Judgment, Telemetry Summary, and Full Round-by-Round Transcript.
+ */
+export function buildDebateArticleMarkdown(opts: DebateArticleOptions): string {
+  const turns = opts.turns || [];
+  const roundsCount = Math.ceil(turns.length / 2);
+  const nameA = opts.sideA.personaName || "Debater A";
+  const nameB = opts.sideB.personaName || "Debater B";
+  const out: string[] = [];
+
+  out.push(`# ${opts.topic?.trim() || "MattChat Live Debate"}`);
+  out.push("");
+  out.push(
+    `*Published via MattChat v${opts.appVersion} · ${roundsCount} Round${roundsCount === 1 ? "" : "s"} (${turns.length} Turns) · Conviction: ${opts.convictionLabel} · ${new Date().toISOString()}*`
+  );
+  out.push("");
+  out.push("## The Contenders");
+  out.push("");
+  out.push(
+    `- **Side A — ${nameA}** (\`${opts.sideA.model || "default"}\` · ${opts.sideA.provider})${opts.sideA.stance?.trim() ? `  \n  *Inviolable Stance:* ${opts.sideA.stance.trim()}` : ""}`
+  );
+  out.push(
+    `- **Side B — ${nameB}** (\`${opts.sideB.model || "default"}\` · ${opts.sideB.provider})${opts.sideB.stance?.trim() ? `  \n  *Inviolable Stance:* ${opts.sideB.stance.trim()}` : ""}`
+  );
+  out.push("");
+
+  if (opts.verdict?.content?.trim()) {
+    out.push("## Official Debate Judgment (AI Referee)");
+    out.push("");
+    if (opts.verdict.model) {
+      out.push(`*Judged by \`${opts.verdict.model}\`${opts.verdict.durationMs != null ? ` in ${fmtMs(opts.verdict.durationMs)}` : ""}*`);
+      out.push("");
+    }
+    out.push(opts.verdict.content.trim());
+    out.push("");
+  }
+
+  out.push("## Full Debate Transcript");
+  out.push("");
+  for (const t of turns) {
+    const r = Math.ceil(t.turn / 2);
+    const who = t.personaName || (t.speaker === "a" ? nameA : nameB);
+    const modelTag = t.model || (t.speaker === "a" ? opts.sideA.model : opts.sideB.model) || "model";
+    const metaBits = [
+      `\`${modelTag}\``,
+      t.durationMs != null ? fmtMs(t.durationMs) : "",
+      t.tokensPerSec != null && t.tokensPerSec > 0 ? fmtTps(t.tokensPerSec) : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    out.push(`### Round ${r} — ${who} (${metaBits})`);
+    out.push("");
+    out.push(t.error ? `**Error:** ${t.error}` : (t.content || "").trim());
+    out.push("");
+  }
+
+  return out.join("\n");
+}
+
+/**
+ * Build a self-contained, print-ready editorial HTML article containing
+ * the Debate Matchup, AI Referee Judgment, and Full Round-by-Round Transcript.
+ */
+export function buildDebateArticleHtml(opts: DebateArticleOptions): string {
+  const turns = opts.turns || [];
+  const roundsCount = Math.ceil(turns.length / 2);
+  const nameA = opts.sideA.personaName || "Debater A";
+  const nameB = opts.sideB.personaName || "Debater B";
+  const topicText = opts.topic?.trim() || "MattChat Live Debate";
+
+  const verdictHtml = opts.verdict?.content?.trim()
+    ? `<section class="verdict">
+        <div class="kicker">Official Debate Judgment · AI Referee${opts.verdict.model ? ` (${escArticleHtml(opts.verdict.model)})` : ""}</div>
+        <div class="prose">${sanitizeHtml(markdownToHtml(opts.verdict.content))}</div>
+      </section>`
+    : "";
+
+  const transcriptHtml = turns
+    .map((t) => {
+      const r = Math.ceil(t.turn / 2);
+      const who = t.personaName || (t.speaker === "a" ? nameA : nameB);
+      const modelTag =
+        t.model || (t.speaker === "a" ? opts.sideA.model : opts.sideB.model) || "model";
+      const timingBits = [
+        t.durationMs != null ? fmtMs(t.durationMs) : "",
+        t.tokensPerSec != null && t.tokensPerSec > 0 ? fmtTps(t.tokensPerSec) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const bodyHtml = t.error
+        ? `<p class="err"><strong>Error:</strong> ${escArticleHtml(t.error)}</p>`
+        : sanitizeHtml(markdownToHtml(t.content || ""));
+
+      return `<article class="turn turn-${t.speaker}">
+        <header class="turn-head">
+          <div class="turn-who">
+            <span class="badge badge-${t.speaker}">Round ${r} · Side ${t.speaker.toUpperCase()}</span>
+            <strong>${escArticleHtml(who)}</strong>
+            <code class="model-tag">${escArticleHtml(modelTag)}</code>
+          </div>
+          ${timingBits ? `<span class="timing">${escArticleHtml(timingBits)}</span>` : ""}
+        </header>
+        <div class="prose">${bodyHtml}</div>
+      </article>`;
+    })
+    .join("\n");
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${escArticleHtml(topicText)} — MattChat Debate Article</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; padding:36px 20px; background:#141312; color:#f4efe6; font-family:Georgia, 'Times New Roman', serif; line-height:1.68; }
+  .article { max-width:860px; margin:0 auto; display:flex; flex-direction:column; gap:24px; }
+  .masthead { border-bottom:2px solid #e09f5a; padding-bottom:18px; }
+  .kicker { font-family:system-ui,-apple-system,sans-serif; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:#e09f5a; margin-bottom:8px; }
+  h1 { margin:0 0 10px; font-size:32px; line-height:1.2; letter-spacing:-0.01em; }
+  .byline { font-family:system-ui,-apple-system,sans-serif; font-size:13px; color:#a89f93; }
+  .contenders { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; font-family:system-ui,-apple-system,sans-serif; }
+  @media (max-width:680px) { .contenders { grid-template-columns:1fr; } }
+  .bio { background:#1d1c1b; border:1px solid #35312c; border-radius:12px; padding:14px 16px; }
+  .bio-a { border-left:4px solid #e09f5a; }
+  .bio-b { border-left:4px solid #7ab3ef; }
+  .bio h2 { margin:4px 0; font-size:17px; }
+  .stance { font-size:12.5px; color:#d8cfc4; margin-top:6px; font-style:italic; }
+  .verdict { background:#1c211c; border:1px solid #3c5d41; border-radius:14px; padding:20px 22px; }
+  .section-title { font-family:system-ui,-apple-system,sans-serif; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:#a89f93; margin:8px 0 0; border-bottom:1px solid #2c2824; padding-bottom:6px; }
+  .turn { background:#1a1918; border:1px solid #2e2a26; border-radius:12px; padding:18px 20px; }
+  .turn-a { border-left:4px solid #e09f5a; }
+  .turn-b { border-left:4px solid #7ab3ef; }
+  .turn-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid #2a2622; font-family:system-ui,-apple-system,sans-serif; }
+  .turn-who { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .badge { font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; text-transform:uppercase; }
+  .badge-a { background:rgba(224,159,90,.16); color:#f2b872; }
+  .badge-b { background:rgba(122,179,239,.16); color:#96c5f7; }
+  .model-tag { font-family:ui-monospace,monospace; font-size:11.5px; background:#262422; padding:2px 7px; border-radius:6px; color:#c8bfb3; }
+  .timing { font-family:ui-monospace,monospace; font-size:11.5px; color:#a89f93; }
+  .prose p { margin:0 0 12px; }
+  .prose p:last-child { margin-bottom:0; }
+  .prose table { width:100%; border-collapse:collapse; font-family:system-ui,-apple-system,sans-serif; font-size:13px; margin:12px 0; }
+  .prose th, .prose td { text-align:left; padding:7px 9px; border-bottom:1px solid #2e2a26; }
+  .prose pre { background:#111; padding:10px 12px; border-radius:8px; overflow:auto; font-size:12px; }
+  .err { color:#f87171; }
+  footer { font-family:system-ui,-apple-system,sans-serif; font-size:12px; color:#8d8478; text-align:center; padding-top:12px; border-top:1px solid #2a2622; }
+  @media print {
+    body { background:#fff; color:#111; padding:12px; }
+    .bio, .verdict, .turn { background:#fff; border-color:#ccc; break-inside:avoid; }
+    .kicker, .byline, .timing, footer { color:#555; }
+    .model-tag { background:#f0f0f0; color:#222; }
+  }
+</style>
+</head>
+<body>
+<main class="article">
+  <header class="masthead">
+    <div class="kicker">MattChat Editorial Debate · ${roundsCount} Round${roundsCount === 1 ? "" : "s"} · ${escArticleHtml(opts.convictionLabel)}</div>
+    <h1>${escArticleHtml(topicText)}</h1>
+    <div class="byline">${escArticleHtml(nameA)} vs. ${escArticleHtml(nameB)} · Published ${escArticleHtml(new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }))} · MattChat v${escArticleHtml(opts.appVersion)}</div>
+  </header>
+
+  <section class="contenders">
+    <div class="bio bio-a">
+      <div class="kicker">Side A</div>
+      <h2>${escArticleHtml(nameA)}</h2>
+      <div><code class="model-tag">${escArticleHtml(opts.sideA.model || "default")}</code> <span class="timing">· ${escArticleHtml(opts.sideA.provider)}</span></div>
+      ${opts.sideA.stance?.trim() ? `<div class="stance">“${escArticleHtml(opts.sideA.stance.trim())}”</div>` : ""}
+    </div>
+    <div class="bio bio-b">
+      <div class="kicker">Side B</div>
+      <h2>${escArticleHtml(nameB)}</h2>
+      <div><code class="model-tag">${escArticleHtml(opts.sideB.model || "default")}</code> <span class="timing">· ${escArticleHtml(opts.sideB.provider)}</span></div>
+      ${opts.sideB.stance?.trim() ? `<div class="stance">“${escArticleHtml(opts.sideB.stance.trim())}”</div>` : ""}
+    </div>
+  </section>
+
+  ${verdictHtml}
+
+  <h2 class="section-title">Full Debate Transcript (${roundsCount} Round${roundsCount === 1 ? "" : "s"} · ${turns.length} Turns)</h2>
+  ${transcriptHtml}
+
+  <footer>Generated locally by MattChat v${escArticleHtml(opts.appVersion)} · Privacy-First Local AI Debate Studio</footer>
+</main>
+</body>
+</html>
+`;
 }

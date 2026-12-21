@@ -159,6 +159,7 @@ type Props = {
   setAutopilotRounds: (v: number) => void;
   refereeRunning: boolean;
   onJudgeDebate: () => void;
+  onPublishDebateArticle: (format: "html" | "md") => void;
   systemPrompt: string;
   setSystemPrompt: (v: string) => void;
   input: string;
@@ -250,6 +251,7 @@ export function BridgeShell(props: Props) {
     setAutopilotRounds,
     refereeRunning,
     onJudgeDebate,
+    onPublishDebateArticle,
     systemPrompt,
     setSystemPrompt,
     input,
@@ -298,11 +300,26 @@ export function BridgeShell(props: Props) {
     return { a, b };
   }, [messages]);
 
+  const effectiveRuntimeB =
+    runtimeB.models.length === 0 && sourceB.provider === sourceA.provider
+      ? runtimeA
+      : runtimeB;
+
   const modelNameA = displayModelName(
-    sourceA.model || runtimeA.defaultModelId || lastAnsweredModel.a || "no model"
+    sourceA.model ||
+      runtimeA.defaultModelId ||
+      runtimeA.modelDetails.find((m) => m.loaded)?.id ||
+      runtimeA.models[0] ||
+      lastAnsweredModel.a ||
+      "no model"
   );
   const modelNameB = displayModelName(
-    sourceB.model || runtimeB.defaultModelId || lastAnsweredModel.b || "no model"
+    sourceB.model ||
+      effectiveRuntimeB.defaultModelId ||
+      effectiveRuntimeB.modelDetails.find((m) => m.loaded)?.id ||
+      effectiveRuntimeB.models[0] ||
+      lastAnsweredModel.b ||
+      "no model"
   );
 
   const cluster = useMemo(() => {
@@ -1187,6 +1204,40 @@ export function BridgeShell(props: Props) {
               >
                 <Icon name="scale" size={13} />
                 <span>{refereeRunning ? "Judging…" : "Judge Debate"}</span>
+              </button>
+              <button
+                type="button"
+                className={styles.debateIconBtn}
+                disabled={
+                  !messages.some(
+                    (msg) =>
+                      msg.kind === "autopilot" &&
+                      !msg.error &&
+                      Boolean(msg.content.trim())
+                  )
+                }
+                onClick={() => onPublishDebateArticle("html")}
+                title="Publish print-ready Debate Article (.html) with Judgment + Full Transcript"
+              >
+                <Icon name="file" size={13} />
+                <span>Publish Article</span>
+              </button>
+              <button
+                type="button"
+                className={styles.debateIconBtn}
+                disabled={
+                  !messages.some(
+                    (msg) =>
+                      msg.kind === "autopilot" &&
+                      !msg.error &&
+                      Boolean(msg.content.trim())
+                  )
+                }
+                onClick={() => onPublishDebateArticle("md")}
+                title="Download Debate Article & Transcript as Markdown (.md)"
+              >
+                <Icon name="download" size={13} />
+                <span>Article .md</span>
               </button>
             </div>
           </div>

@@ -1,6 +1,6 @@
 {
   "name": "mattchat",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "MattChat — Local-first AI chat, A/B, Debate, and Multi-Model Serial Evaluation",
   "author": "MattChat",
   "main": "electron/main.cjs",

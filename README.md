@@ -170,7 +170,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://lmstudio.example.com:1234/v1/mod
 
 ## Features (short)
 
-- **Single**, **Compare A·B**, **Debate** (with **Custom Persona Embodiment**, per-side **Inviolable Stances / Red Lines**, **No-Consensus Conviction Mode**, and **10+ back-and-forth rounds**), and **Multi-Model Serial** modes (LCARS Bridge + Classic layouts)
+- **Single**, **Compare A·B**, **Debate** (with **Custom Persona Embodiment**, per-side **Inviolable Stances / Red Lines**, **No-Consensus Conviction Mode**, **10+ back-and-forth rounds**, and 1-click **Publish Debate Article (.html / .md)** with Judgment + Full Transcript), and **Multi-Model Serial** modes (LCARS Bridge + Classic layouts)
 - **Multi-Model Serial Evaluation & Eval Suites** — ask one question or batch-run curated/custom **Multi-Prompt Eval Suites** across 2–6 models (default 4, one-click Fill 4 / Fill 5, plus **Saved Queue Presets**) running strictly in serial so LM Studio swaps weights cleanly without VRAM contention
 - **Sortable Telemetry Matrix, Cross-Run Leaderboard & AI Quality Judge** — sort every run by Total Time, TTFT, tok/s, Thinking tokens, Output tokens, or Words; automatically rank models across multiple runs in a **Cross-Run Model Leaderboard**; score every model on Time & Efficiency, Level of Thinking, Output Quality, and Comprehensiveness
 - **One-click Re-run, Filter, Export & Team JSON Sync** — filter saved runs by prompt/model/provider, re-run any past prompt against your current queue, copy/download Comparative Reports (`.md`), single-run or **All-Runs CSV**, or **Export/Import JSON** benchmark bundles across machines

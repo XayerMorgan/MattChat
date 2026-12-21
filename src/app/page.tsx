@@ -50,6 +50,8 @@ import {
   aggregateDebateMarkdown,
   buildAbRefereeMessages,
   buildConsolidatedAbReportMarkdown,
+  buildDebateArticleHtml,
+  buildDebateArticleMarkdown,
   buildDebateTurnSystemPrompt,
   buildRefereeMessages,
   computeSpeedBasis,
@@ -1593,9 +1595,19 @@ export default function Home() {
       const source = which === "a" ? sourceA : sourceB;
       if (!isLmStudio(source.provider)) return source;
       if (source.model.trim()) return source;
-      const details = which === "a" ? runtimeA.modelDetails : runtimeB.modelDetails;
+      const details =
+        which === "a"
+          ? runtimeA.modelDetails
+          : runtimeB.modelDetails.length > 0
+            ? runtimeB.modelDetails
+            : sourceB.provider === sourceA.provider
+              ? runtimeA.modelDetails
+              : [];
       const defaultId =
-        which === "a" ? runtimeA.defaultModelId : runtimeB.defaultModelId;
+        which === "a"
+          ? runtimeA.defaultModelId
+          : runtimeB.defaultModelId ||
+            (sourceB.provider === sourceA.provider ? runtimeA.defaultModelId : "");
       const loaded = details.filter((m) => m.loaded).map((m) => m.id);
       if (!loaded.length) return source;
       const nextModel =
@@ -2508,7 +2520,17 @@ export default function Home() {
           oppComposed.personalityName && oppComposed.personalityName !== "None"
             ? oppComposed.personalityName
             : `Session ${speaker === "a" ? "B" : "A"}`;
-        const speakerLabel = `${selfPersonaLabel} · ${sourceLabel(source.provider, source.model)}`;
+        const resolvedModel =
+          source.model ||
+          (speaker === "a"
+            ? runtimeA.defaultModelId || runtimeA.models[0]
+            : runtimeB.defaultModelId ||
+              runtimeB.models[0] ||
+              (sourceB.provider === sourceA.provider
+                ? runtimeA.defaultModelId || runtimeA.models[0]
+                : "")) ||
+          "";
+        const speakerLabel = `${selfPersonaLabel} · ${sourceLabel(source.provider, resolvedModel)}`;
 
         setAutopilotProgress({ turn: turnNum, total: totalTurns, speaker });
         setStatus(
@@ -2543,7 +2565,7 @@ export default function Home() {
             thinking: "",
             thinkingActive: false,
             label: speakerLabel,
-            model: source.model,
+            model: resolvedModel,
             loading: true,
             timing: { startIso: turnStartIso },
           },
@@ -2675,7 +2697,7 @@ export default function Home() {
                     error: hadError || undefined,
                     loading: false,
                     label: speakerLabel,
-                    model: result.meta?.model || source.model,
+                    model: result.meta?.model || resolvedModel || source.model,
                     tokens: {
                       outTokens: turnOutTok,
                       thinkingTokens: turnThinkTok,
@@ -3679,6 +3701,125 @@ export default function Home() {
     setBenchRuns((prev) => restoreBenchRunAt(prev, run, index));
     setStatus("Benchmark run restored.");
   }, []);
+
+  const publishDebateArticle = useCallback(
+    (format: "html" | "md") => {
+      const currentMsgs = messagesRef.current;
+      const turns = currentMsgs.filter(
+        (m): m is Extract<UiMessage, { kind: "autopilot" }> =>
+          m.kind === "autopilot" && (!m.loading || Boolean(m.content.trim()))
+      );
+      if (!turns.length) {
+        setStatus("Run at least one debate turn before publishing an article.");
+        return;
+      }
+      const topicMsg = currentMsgs.find(
+        (m): m is Extract<UiMessage, { kind: "user" }> => m.kind === "user"
+      );
+      const latestVerdict = [...currentMsgs]
+        .reverse()
+        .find(
+          (m): m is Extract<UiMessage, { kind: "referee" }> =>
+            m.kind === "referee" && !m.error && Boolean(m.content.trim())
+        );
+
+      const nameA =
+        turns.find((t) => t.speaker === "a")?.personaName ||
+        composeSystemPrompt("", personalityA, customPersonalityA).personalityName;
+      const nameB =
+        turns.find((t) => t.speaker === "b")?.personaName ||
+        composeSystemPrompt("", personalityB, customPersonalityB).personalityName;
+      const modelA =
+        turns.find((t) => t.speaker === "a" && t.model)?.model ||
+        sourceA.model ||
+        runtimeA.defaultModelId ||
+        "default";
+      const modelB =
+        turns.find((t) => t.speaker === "b" && t.model)?.model ||
+        sourceB.model ||
+        runtimeB.defaultModelId ||
+        (sourceB.provider === sourceA.provider ? runtimeA.defaultModelId : "") ||
+        "default";
+      const convOpt = DEBATE_CONVICTION_OPTIONS.find(
+        (o) => o.id === debateConviction
+      );
+
+      const opts = {
+        topic: topicMsg?.content || chatName || "Live Debate",
+        appVersion: APP_VERSION,
+        convictionLabel: convOpt?.label || debateConviction,
+        sideA: {
+          personaName: nameA === "None" ? "Debater A" : nameA,
+          model: modelA,
+          provider: PROVIDER_META[sourceA.provider]?.shortName || sourceA.provider,
+          stance: debateStanceA,
+        },
+        sideB: {
+          personaName: nameB === "None" ? "Debater B" : nameB,
+          model: modelB,
+          provider: PROVIDER_META[sourceB.provider]?.shortName || sourceB.provider,
+          stance: debateStanceB,
+        },
+        turns: turns.map((t) => ({
+          turn: t.turn,
+          speaker: t.speaker,
+          personaName:
+            t.personaName && t.personaName !== "None"
+              ? t.personaName
+              : t.speaker === "a"
+                ? nameA
+                : nameB,
+          model: t.model || (t.speaker === "a" ? modelA : modelB),
+          content: t.content,
+          durationMs: t.timing?.durationMs ?? null,
+          ttftMs: t.timing?.answerTtftMs ?? t.timing?.ttftMs ?? null,
+          tokensPerSec: t.tokens?.tokensPerSec ?? null,
+          error: t.error,
+        })),
+        verdict: latestVerdict
+          ? {
+              model: latestVerdict.model,
+              winner: latestVerdict.winner,
+              content: latestVerdict.content,
+              durationMs: latestVerdict.timing?.durationMs ?? null,
+            }
+          : null,
+      };
+
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      if (format === "html") {
+        const html = buildDebateArticleHtml(opts);
+        const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `mattchat-debate-article-${stamp}.html`;
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setStatus("Debate Article (.html) with Judgment & Full Transcript downloaded.");
+      } else {
+        const md = buildDebateArticleMarkdown(opts);
+        downloadChatMarkdown(`mattchat-debate-article-${stamp}.md`, md);
+        setStatus("Debate Article (.md) with Judgment & Full Transcript downloaded.");
+      }
+    },
+    [
+      personalityA,
+      customPersonalityA,
+      personalityB,
+      customPersonalityB,
+      sourceA.model,
+      sourceA.provider,
+      sourceB.model,
+      sourceB.provider,
+      runtimeA.defaultModelId,
+      runtimeB.defaultModelId,
+      debateConviction,
+      debateStanceA,
+      debateStanceB,
+      chatName,
+    ]
+  );
 
   const exportBenchRun = useCallback((runId: string) => {
     const target = benchRunsRef.current.find((r) => r.id === runId);
@@ -5290,6 +5431,7 @@ export default function Home() {
           setAutopilotRounds={setAutopilotRounds}
           refereeRunning={refereeRunning}
           onJudgeDebate={() => void runReferee()}
+          onPublishDebateArticle={publishDebateArticle}
           systemPrompt={systemPrompt}
           setSystemPrompt={setSystemPrompt}
           input={input}
@@ -5997,6 +6139,38 @@ export default function Home() {
                 />
                 <span>Auto-judge</span>
               </label>
+              <button
+                type="button"
+                className={styles.smallBtn}
+                disabled={
+                  !messages.some(
+                    (m) =>
+                      m.kind === "autopilot" &&
+                      !m.error &&
+                      Boolean(m.content.trim())
+                  )
+                }
+                onClick={() => publishDebateArticle("html")}
+                title="Publish print-ready Debate Article (.html) with Judgment + Full Transcript"
+              >
+                Publish Article (.html)
+              </button>
+              <button
+                type="button"
+                className={styles.smallBtn}
+                disabled={
+                  !messages.some(
+                    (m) =>
+                      m.kind === "autopilot" &&
+                      !m.error &&
+                      Boolean(m.content.trim())
+                  )
+                }
+                onClick={() => publishDebateArticle("md")}
+                title="Download Debate Article & Full Transcript as Markdown (.md)"
+              >
+                Article (.md)
+              </button>
               {autopilotProgress && (
                 <span className={styles.autopilotStatusPill} role="status">
                   Turn {autopilotProgress.turn}

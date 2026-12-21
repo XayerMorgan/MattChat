@@ -73,6 +73,8 @@ import {
   tokensPerSecond,
 } from "../src/lib/tokens";
 import {
+  buildDebateArticleHtml,
+  buildDebateArticleMarkdown,
   buildDebateTurnSystemPrompt,
   computeSpeedBasis,
   parseRefereeWinner,
@@ -925,5 +927,65 @@ describe("debate custom personas, inviolable stances & 10-round pacing", () => {
       totalRounds: 10,
     });
     assert.match(r10, /FINAL CLOSING ROUND/);
+  });
+
+  it("publishes editorial HTML & Markdown debate articles with judgment, transcript, and XSS safety", () => {
+    const opts = {
+      topic: "Capitalism vs. Communism <script>evil()</script>",
+      appVersion: APP_VERSION,
+      convictionLabel: "Inviolable (No Consensus)",
+      sideA: {
+        personaName: "Donald Trump",
+        model: "qwen2.5-32b-instruct",
+        provider: "LM Studio",
+        stance: "Never surrender free enterprise.",
+      },
+      sideB: {
+        personaName: "Kamala Harris",
+        model: "gemma-3-27b",
+        provider: "LM Studio",
+        stance: "Never surrender equity & public investment.",
+      },
+      turns: [
+        {
+          turn: 1,
+          speaker: "a" as const,
+          personaName: "Donald Trump",
+          model: "qwen2.5-32b-instruct",
+          content: "Markets build prosperity.",
+          durationMs: 2200,
+          tokensPerSec: 65,
+        },
+        {
+          turn: 2,
+          speaker: "b" as const,
+          personaName: "Kamala Harris",
+          model: "gemma-3-27b",
+          content: "Public investment protects working families.",
+          durationMs: 1900,
+          tokensPerSec: 72,
+        },
+      ],
+      verdict: {
+        model: "qwen3.8-27b",
+        winner: "a" as const,
+        content: "**Winner:** Session A (Donald Trump)\n\nStrong opening thesis.",
+        durationMs: 3100,
+      },
+    };
+
+    const md = buildDebateArticleMarkdown(opts);
+    assert.match(md, /## Official Debate Judgment/);
+    assert.match(md, /## Full Debate Transcript/);
+    assert.match(md, /Round 1 — Donald Trump/);
+    assert.match(md, /Round 1 — Kamala Harris/);
+
+    const html = buildDebateArticleHtml(opts);
+    assert.match(html, /<!doctype html>/i);
+    assert.doesNotMatch(html, /<script>evil\(\)<\/script>/);
+    assert.match(html, /Official Debate Judgment/);
+    assert.match(html, /Full Debate Transcript/);
+    assert.match(html, /gemma-3-27b/);
+    assert.match(html, /@media print/);
   });
 });
