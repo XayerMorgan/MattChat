@@ -15,6 +15,7 @@
     "check:env": "bash scripts/check-env.sh",
     "dev:turbo": "next dev --port 3000 --turbopack",
     "test": "node --import ./tests/ts-resolve-hook.mjs --test tests/*.test.ts",
+    "smoke": "node scripts/smoke-check.mjs",
     "lint": "eslint"
   },
   "dependencies": {

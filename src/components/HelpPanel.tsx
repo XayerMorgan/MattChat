@@ -120,16 +120,18 @@ const SECTIONS: Section[] = [
             evaluated.
           </li>
           <li>
-            Send your prompt to get a live elapsed stopwatch, a{" "}
-            <strong>Sortable Comparative Telemetry Matrix</strong> (Total Time,
-            TTFT, tok/s, Thinking tokens, Words),{" "}
+            Send your prompt — or open <strong>Eval Suites</strong> to batch-run
+            curated or custom multi-prompt packs — to get a live elapsed
+            stopwatch, a <strong>Sortable Comparative Telemetry Matrix</strong>{" "}
+            (Total Time, TTFT, tok/s, Thinking tokens, Words),{" "}
             <strong>2×2 / Full Width / Tabbed</strong> views, a{" "}
             <strong>Top Ranked Quality Judge Banner</strong>, an automatic{" "}
-            <strong>Cross-Run Model Leaderboard</strong> (with 2+ runs),
-            1-click <strong>Re-run</strong> and single-model{" "}
-            <strong>Retry</strong>, reload-safe persistence, and 1-click{" "}
-            <strong>Copy Report</strong>, <strong>Report .md</strong>,{" "}
-            <strong>CSV</strong>, or <strong>Export All CSV</strong>.
+            <strong>Cross-Run Model Leaderboard</strong> (with 2+ runs), live{" "}
+            <strong>Run Filtering</strong>, 1-click <strong>Re-run</strong> and
+            single-model <strong>Retry</strong>, reload-safe persistence, and
+            1-click <strong>Copy Report</strong>, <strong>Report .md</strong>,{" "}
+            <strong>CSV</strong>, <strong>Export All CSV</strong>, or{" "}
+            <strong>Export / Import JSON</strong> bundles.
           </li>
         </ol>
       </>

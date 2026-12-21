@@ -42,7 +42,19 @@ import {
   promptPreview,
   type QueryMetric,
 } from "../src/lib/sessionMetrics";
+import {
+  contextCapNote,
+  prepareMessagesForSpeed,
+  resolveMaxTokens,
+} from "../src/lib/speed";
 import { ThinkingSplitter } from "../src/lib/thinking";
+import { durationBetween, formatDurationMs } from "../src/lib/time";
+import {
+  estimateTokens,
+  formatTokPerSec,
+  formatTokenCount,
+  tokensPerSecond,
+} from "../src/lib/tokens";
 import { computeSpeedBasis, parseRefereeWinner } from "../src/lib/debate";
 
 function makeResult(overrides: Partial<BenchSlotResult> = {}): BenchSlotResult {
@@ -576,5 +588,58 @@ describe("benchmark run filtering & JSON bundle import/export", () => {
 
     const merged = mergeBenchRuns([r1], [r1, r2]);
     assert.deepEqual(merged.map((r) => r.id), ["b1", "b2"]);
+  });
+});
+
+describe("speed token budgets, clinical time & token telemetry", () => {
+  it("injects /no_think for Qwen in fast mode and preserves messages in thinking mode", () => {
+    const fastMsgs = prepareMessagesForSpeed(
+      [{ role: "user", content: "Explain Raft" }],
+      { provider: "lmstudio", model: "qwen3.5-27b", enableThinking: false }
+    );
+    assert.equal(fastMsgs[0].role, "system");
+    assert.match(String(fastMsgs[1].content), /\/no_think/);
+
+    const thinkMsgs = prepareMessagesForSpeed(
+      [{ role: "user", content: "Explain Raft" }],
+      { provider: "lmstudio", model: "qwen3.5-27b", enableThinking: true }
+    );
+    assert.equal(thinkMsgs.length, 1);
+    assert.equal(thinkMsgs[0].content, "Explain Raft");
+  });
+
+  it("upgrades stale 1024 maxTokens floor and clamps to LM Studio loaded context", () => {
+    const upgraded = resolveMaxTokens({
+      provider: "lmstudio",
+      model: "gemma-3-27b",
+      maxTokens: 1024,
+      enableThinking: false,
+    });
+    assert.equal(upgraded, 8192);
+
+    const capped = resolveMaxTokens(
+      { provider: "lmstudio", model: "gemma-3-27b", maxTokens: 16384 },
+      { loadedContextLength: 8192 }
+    );
+    assert.ok(capped < 8192 && capped >= 256);
+    assert.match(contextCapNote(16384, capped, 8192) || "", /Capped max_tokens/);
+    assert.equal(contextCapNote(4096, 4096, 8192), undefined);
+  });
+
+  it("formats clinical durations, token counts, and throughput safely on edge inputs", () => {
+    assert.equal(formatDurationMs(null), "—");
+    assert.equal(formatDurationMs(450), "450 ms");
+    assert.equal(formatDurationMs(1250), "1.250 s");
+    assert.equal(durationBetween("2026-12-20T00:00:00.000Z", "2026-12-20T00:00:02.500Z"), 2500);
+    assert.equal(durationBetween("bad-iso", "2026-12-20T00:00:02.500Z"), null);
+
+    assert.equal(estimateTokens(""), 0);
+    assert.ok(estimateTokens("Hello world from MattChat") >= 5);
+    assert.equal(formatTokenCount(950), "950");
+    assert.equal(formatTokenCount(1460), "1.5k");
+    assert.equal(formatTokenCount(1_250_000), "1.25M");
+    assert.equal(formatTokPerSec(0), "—");
+    assert.equal(formatTokPerSec(84.2), "84 tok/s");
+    assert.equal(tokensPerSecond(100, 2000), 50);
   });
 });

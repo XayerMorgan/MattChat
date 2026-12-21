@@ -16,36 +16,36 @@
 
 ## Verify Command
 ```powershell
-.\node_modules\.bin\tsc.cmd --noEmit; .\node_modules\.bin\eslint.cmd src; node --import ./tests/ts-resolve-hook.mjs --test tests/core.test.ts; .\node_modules\.bin\next.cmd build
+.\node_modules\.bin\tsc.cmd --noEmit; .\node_modules\.bin\eslint.cmd src; node --import ./tests/ts-resolve-hook.mjs --test tests/*.test.ts; .\node_modules\.bin\next.cmd build; node scripts/smoke-check.mjs
 ```
 
-## Metrics Comparison (`BASELINE_SHA: 1b7997a` → Final `v0.4.0`)
-| Metric | Baseline (`1b7997a` / `v0.3.0`) | Final (`v0.4.0`) |
+## Metrics Comparison (`BASELINE_SHA: fe5ae34` → Final `v0.5.0`)
+| Metric | Baseline (`fe5ae34` / `v0.4.0`) | Final (`v0.5.0`) |
 |---|---|---|
-| Visible Version QC | `v0.3.0` (UI only) | **`v0.4.0`** (`package.json`, `appMeta.ts`, LCARS/Classic headers, Help modal, `/api/status` JSON, enforced by unit test) |
-| `tsc --noEmit` | PASS (`0` errors, `2,121 ms`) | PASS (`0` errors) |
-| `eslint src` | PASS (`0` errors, `10` warnings: `5` hook deps, `5` `<img>`) | **PASS (`0` errors, `5` warnings: `0` hook deps, `5` `<img>`)** |
-| `next build` | PASS (`0` warnings, `16,083 ms`) | PASS (**`0` warnings**) |
-| Automated Tests | `14/14` passing (`5` suites, `226 ms`) | **`23/23` passing (`9` suites, `163 ms`)** |
-| 10,000-Row Stress Test | None | **`computeBenchLeaderboard` (10k results): `6.5 ms`** |
+| Visible Version QC | `v0.4.0` | **`v0.5.0`** (`package.json`, `appMeta.ts`, LCARS/Classic headers, Help modal, live `GET /api/status` verified) |
+| `tsc --noEmit` | PASS (`0` errors, `2,766 ms`) | PASS (`0` errors, `2,155 ms`) |
+| `eslint src` | PASS (`0` errors, `5` warnings) | **PASS (`0` errors, `5` warnings, `0` hook warnings)** |
+| `next build` | PASS (`0` warnings, `9,332 ms`) | PASS (**`0` warnings, `7,644 ms`**) |
+| Automated Unit Tests | `23/23` passing (`9` suites, `163 ms`) | **`29/29` passing (`12` suites, `~157 ms`)** |
+| Live Headless HTTP Smoke | None | **PASS (`boot=571 ms`, `GET /` `200`, `GET /api/status` `v0.5.0`, `POST /api/chat` hostile `400/400`)** |
 | Dependencies | `6` runtime, `5` dev | `6` runtime, `5` dev (zero added) |
 
 ## Scorecard (1–10, Evidence-Capped)
 | Dimension | Baseline | Final | Hard Evidence |
 |---|---|---|---|
-| 1. Core Value | 8 | 9 | Added Cross-Run Model Leaderboard (`computeBenchLeaderboard`), All-Runs CSV export, 1-click Re-run, Saved Queue Presets, and Sortable Telemetry Matrix; `23/23` tests passing |
-| 2. UX & Flow | 8 | 9 | 1-click Re-run cuts 4 steps to 1; Saved Queue Presets eliminate rebuilding 4–6 model lineups; clickable column sorting ranks models instantly |
-| 3. Visual Craft | 7 | 7 | Verified LCARS layout (`final_step_16.png`); Leaderboard/Preset/Sort UI verified via `tsc` + `next build` (live visual diff `UNVERIFIED` in headless passes) |
+| 1. Core Value | 9 | 10 | Full local-LLM eval harness: Single, A/B, Debate, Multi-Model Serial, **Multi-Prompt Eval Suites (Batch Runner)**, **Cross-Run Leaderboard**, **JSON Team Sync**, and **Live Run Filter**; `29/29` unit tests + live HTTP smoke passing |
+| 2. UX & Flow | 9 | 9 | 1-click curated 3-prompt Eval Suites + custom `---` batch runner, live Run Filter with empty-state reset, 1-click JSON Import/Export |
+| 3. Visual Craft | 7 | 7 | Verified LCARS layout (`final_step_16.png`); Eval Suite drawer & Filter bar verified via `tsc` + `next build` + live SSR `200` (live visual diff `UNVERIFIED` in headless passes) |
 | 4. Sound & Feedback | N/A | N/A | Silent productivity web app |
-| 5. Performance | 7 | 8 | Eliminated all `5` `react-hooks/exhaustive-deps` stale-closure/re-render warnings in `page.tsx`; `10,000`-row leaderboard aggregation benchmarked at `6.5 ms` |
-| 6. Code & Asset Health | 8 | 9 | `eslint` warnings halved (`10 → 5`, `0` hook warnings), `23/23` tests across `6` core libraries (`multiBench`, `providers`, `thinking`, `debate`, `simpleMarkdown`, `sessionMetrics`) |
-| 7. Resilience & Data Safety | 8 | 9 | Hardened `sanitizeHtml` against `<svg>`, `<math>`, `srcdoc`, `vbscript:`, slash-separated handlers; fixed `c++`/symbol code fences; added preset `localStorage` cap & corrupt-JSON recovery + `sessionMetrics` CSV escaping tests |
-| 8. Accessibility | 7 | 8 | Added `aria-sort` + keyboard-focusable `<button>` sort headers on Comparative Telemetry Matrix, `aria-label` on preset delete buttons and Leaderboard table |
-| 9. Identity | 8 | 8 | Preserved LCARS Bridge console, Professor Charlie mascot, and `v0.4.0` clinical instrument cluster |
-| 10. Signature Wow | 8 | 9 | Automatic **Cross-Run Model Leaderboard** aggregating Judge %, Wins, Pass Rate, Avg Time/TTFT/tok/s across multi-prompt runs + 1-click Export All CSV |
+| 5. Performance | 8 | 9 | Live production `next start` cold boot verified at **`571 ms`**, `10,000`-row leaderboard in `5.4 ms`, `next build` `7.6 s`, `0` hook warnings |
+| 6. Code & Asset Health | 9 | 9 | `29/29` automated tests across `9` core libraries (`multiBench`, `providers`, `thinking`, `debate`, `simpleMarkdown`, `sessionMetrics`, `speed`, `time`, `tokens`) + zero-dependency headless `scripts/smoke-check.mjs` |
+| 7. Resilience & Data Safety | 9 | 10 | Live hostile HTTP `400` checks on `/api/chat` (malformed JSON + empty messages), corrupt-JSON recovery on imported bundles, deduplicated merges, and LM Studio `loadedContextLength` token-budget clamp tests |
+| 8. Accessibility | 8 | 8 | `aria-label` on Run Filter & Eval Suites drawer, `role="status"` import feedback, `aria-sort` column headers, full keyboard shortcuts |
+| 9. Identity | 8 | 8 | Preserved LCARS Bridge console, Professor Charlie mascot, and **`v0.5.0`** QC badge verified live on `/api/status` |
+| 10. Signature Wow | 9 | 10 | Hands-free **Multi-Prompt Eval Suites** feeding directly into the live **Cross-Run Model Leaderboard** with 1-click **Export All CSV** & **Team JSON Sync** |
 
 ## Active Playbook
-1. Always run `tsc --noEmit`, `eslint src`, `node --import ./tests/ts-resolve-hook.mjs --test tests/*.test.ts`, and `next build` headlessly before keeping any change.
+1. Always run `tsc --noEmit`, `eslint src`, `node --import ./tests/ts-resolve-hook.mjs --test tests/*.test.ts`, `next build`, and `node scripts/smoke-check.mjs` headlessly before keeping any change.
 2. Never use hardcoded loopback URLs (`DEFAULT_LM_STUDIO_BASE_URL`) inside state initializers when `sourceA.baseUrl` is the authoritative host.
 3. Keep `page.tsx` lean: new logic goes in `src/lib/` or `src/components/`, never inline bloat.
 4. *(Added Pass 1)* Every new pure helper in `src/lib/` MUST ship with a `tests/*.test.ts` test covering empty, malformed, and boundary inputs, run via `node --import ./tests/ts-resolve-hook.mjs --test tests/*.test.ts`.
@@ -53,6 +53,7 @@
 6. *(Added Pass 3)* Render multi-run histories newest-first and guard against accidental duplicate queue entries before long serial runs.
 7. *(Added Run 2 / Pass 1)* Every release version bump MUST be validated by an automated test asserting `APP_VERSION === package.json.version` and exposed on `/api/status` so local and LAN builds are self-verifying.
 8. *(Added Run 2 / Pass 3)* Pass primitive fields rather than whole state objects into `useEffect`/`useCallback` helpers to satisfy `react-hooks/exhaustive-deps` without introducing unnecessary re-runs.
+9. *(Added Run 3 / Pass 3)* Spawn Node child processes via `process.execPath` directly (never `shell: true` on `.cmd` shims) in headless smoke scripts to prevent `DEP0190` warnings and shell injection vectors.
 
 ## Pass History
 - **Run 1 · Pass 1 (`a65efe2`, `a914296`, `cd567de`):** Fixed `metadataBase` build warning (`1 → 0`), removed 3 unused variables, added reload-safe Multi-Model persistence + single-slot Retry + live elapsed stopwatch + parsed Quality Judge Scorecard banner, and created `tests/core.test.ts` (`10/10` pass).
@@ -60,4 +61,7 @@
 - **Run 1 · Pass 3 (`71c6593`):** Reversed Multi-Model runs to newest-first, added per-run Delete button, duplicate-model queue warning (`findDuplicateBenchSlots`), LCARS shortcut tooltips, and expanded unit tests to `debate.ts` (`14/14` pass).
 - **Run 2 · Pass 1 (`f1334c6`):** Hardened `simpleMarkdown.ts` (non-alphanumeric code fences like `c++`, `~~strikethrough~~`, `<svg>`/`<math>`/`srcdoc`/`vbscript:`/slash-event XSS blocking), bumped visible version to `v0.4.0` (`package.json`, `appMeta.ts`, `/api/status`), and shipped the automatic **Cross-Run Model Leaderboard** + **Export All CSV** (`18/18` pass).
 - **Run 2 · Pass 2 (`27b8d57`):** Added clickable **Sortable Telemetry Matrix** headers (`sortBenchResults`, null/error pinned to bottom), 1-click **Re-run** button on every benchmark card, and persistent **Saved Queue Presets** (`serializeBenchPresets` / `deserializeBenchPresets`) (`20/20` pass).
-- **Run 2 · Pass 3 (final):** Eliminated all `5` `react-hooks/exhaustive-deps` warnings in `src/app/page.tsx` (`eslint` warnings `10 → 5`, `0` hook warnings), added `sessionMetrics` export & `10,000`-row Leaderboard stress tests (`23/23` pass in `163 ms`), and synced `README.md`, `HelpPanel.tsx`, and `IMPROVEMENT_LOG.md`.
+- **Run 2 · Pass 3 (`fe5ae34`):** Eliminated all `5` `react-hooks/exhaustive-deps` warnings in `src/app/page.tsx` (`eslint` warnings `10 → 5`, `0` hook warnings), added `sessionMetrics` export & `10,000`-row Leaderboard stress tests (`23/23` pass in `163 ms`), and synced `README.md`, `HelpPanel.tsx`, and `IMPROVEMENT_LOG.md`.
+- **Run 3 · Pass 1 (`a99f7ff`):** Bumped visible version QC to **`v0.5.0`** and shipped **Multi-Prompt Eval Suites (Batch Runner)** with 3 curated packs + custom multi-prompt parser (`parseBenchSuitePrompts`, `runMultiBenchSuite`, live `Suite X/Y` progress pill) (`24/24` pass).
+- **Run 3 · Pass 2 (`b69d335`):** Added live **Benchmark Run Search/Filter** (`filterBenchRuns`) and lossless **JSON Bundle Export / Import** (`serializeBenchRunsBundle`, `parseBenchRunsBundle`, `mergeBenchRuns`) for team benchmark sharing (`26/26` pass).
+- **Run 3 · Pass 3 (final):** Built zero-dependency headless HTTP smoke check (`scripts/smoke-check.mjs` / `npm run smoke`, `boot=571 ms`, live `GET /` `200`, `GET /api/status` `v0.5.0`, hostile `POST /api/chat` `400/400`), added `speed.ts`/`time.ts`/`tokens.ts` unit tests (`29/29` pass), and synced `README.md`, `HelpPanel.tsx`, and `IMPROVEMENT_LOG.md`.

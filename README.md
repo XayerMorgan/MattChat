@@ -171,9 +171,9 @@ curl -s -o /dev/null -w "%{http_code}\n" http://lmstudio.example.com:1234/v1/mod
 ## Features (short)
 
 - **Single**, **Compare A·B**, **Debate**, and **Multi-Model Serial** modes (LCARS Bridge + Classic layouts)
-- **Multi-Model Serial Evaluation** — ask one question to 2–6 models (default 4, one-click Fill 4 / Fill 5, plus **Saved Queue Presets**) running strictly in serial so LM Studio swaps weights cleanly without VRAM contention
+- **Multi-Model Serial Evaluation & Eval Suites** — ask one question or batch-run curated/custom **Multi-Prompt Eval Suites** across 2–6 models (default 4, one-click Fill 4 / Fill 5, plus **Saved Queue Presets**) running strictly in serial so LM Studio swaps weights cleanly without VRAM contention
 - **Sortable Telemetry Matrix, Cross-Run Leaderboard & AI Quality Judge** — sort every run by Total Time, TTFT, tok/s, Thinking tokens, Output tokens, or Words; automatically rank models across multiple runs in a **Cross-Run Model Leaderboard**; score every model on Time & Efficiency, Level of Thinking, Output Quality, and Comprehensiveness
-- **One-click Re-run, Export & Reset All** — re-run any past prompt against your current queue, copy/download Comparative Reports (`.md`), single-run or **All-Runs CSV** telemetry, and clear all chats/runs in one click
+- **One-click Re-run, Filter, Export & Team JSON Sync** — filter saved runs by prompt/model/provider, re-run any past prompt against your current queue, copy/download Comparative Reports (`.md`), single-run or **All-Runs CSV**, or **Export/Import JSON** benchmark bundles across machines
 - Streaming + TTFT / duration timing
 - LM Studio local or remote; optional xAI / OpenAI / Gemini / custom
 - Attachments (PDF, DOCX, text, images, audio, video)
@@ -184,7 +184,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://lmstudio.example.com:1234/v1/mod
 1. Open **`04 MULTI-MODEL`** on the LCARS rail (or press **`Alt+4`**).
 2. Click **Scan LM Studio** and use **Fill 4** / **Fill 5** (or pick models per slot, including mixed cloud/local providers). Save named lineups as **Queue Presets** for 1-click switching. Duplicate selections in the queue are flagged automatically.
 3. Choose a **Quality Judge** model and optionally enable **Thinking Mode** to capture reasoning traces.
-4. Send one prompt — MattChat runs each model in serial with a live elapsed stopwatch, renders newest runs first with a **sortable** Comparative Telemetry Matrix + **2×2 / Full Width / Tabbed** views, surfaces a **Top Ranked** Judge Scorecard banner, aggregates 2+ runs into a **Cross-Run Model Leaderboard**, lets you **Re-run** prompts or **Retry** any single failed/skipped model, persists your queue/presets/runs safely across reloads, and supports 1-click **Copy Report**, **Report .md**, **CSV**, and **Export All CSV**.
+4. Send one prompt — or open **Eval Suites** to batch-run a curated 3-prompt pack or custom multi-prompt suite serially. MattChat runs each model in serial with a live elapsed stopwatch, renders newest runs first with a **searchable** history bar, **sortable** Comparative Telemetry Matrix + **2×2 / Full Width / Tabbed** views, surfaces a **Top Ranked** Judge Scorecard banner, aggregates 2+ runs into a **Cross-Run Model Leaderboard**, lets you **Re-run** prompts or **Retry** any single failed/skipped model, persists your queue/presets/runs safely across reloads, and supports 1-click **Copy Report**, **Report .md**, **CSV**, **Export All CSV**, and **Export / Import JSON** bundles.
 
 ### Keyboard Shortcuts
 
@@ -224,5 +224,6 @@ cp .env.local.example .env.local   # Windows: copy .env.local.example .env.local
 npm run dev                        # http://localhost:3000
 npm test                           # run automated unit tests (node --test)
 npm run lint                       # ESLint check
-npm run build && npm start         # production-style local run
+npm run build && npm run smoke     # production build + headless HTTP smoke check
+npm start                          # production-style local run
 ```
