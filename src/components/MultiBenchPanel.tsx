@@ -15,6 +15,7 @@ import {
 } from "@/lib/providers";
 import {
   BENCH_PRESETS_STORAGE_KEY,
+  BUILTIN_BENCH_SUITES,
   MAX_BENCH_PRESETS,
   computeBenchHighlights,
   computeBenchLeaderboard,
@@ -24,6 +25,7 @@ import {
   fmtBenchTok,
   fmtBenchTps,
   parseBenchJudgeSummary,
+  parseBenchSuitePrompts,
   serializeBenchPresets,
   sortBenchResults,
   type BenchQueuePreset,
@@ -61,6 +63,7 @@ type Props = {
   running: boolean;
   activeSlotIndex: number;
   judgeRunning: boolean;
+  suiteProgress?: { current: number; total: number; name?: string } | null;
   onRunJudge: (runId: string) => void;
   onRetrySlot: (runId: string, slotIndex: number) => void;
   onExportRun: (runId: string) => void;
@@ -68,6 +71,7 @@ type Props = {
   onExportAllCsv: () => void;
   onCopyRun: (runId: string) => Promise<boolean>;
   onRerunPrompt: (prompt: string) => void;
+  onRunSuite: (prompts: string[], suiteName?: string) => void;
   onDeleteRun: (runId: string) => void;
   onClearRuns: () => void;
   onPickStarter: (prompt: string) => void;
@@ -103,6 +107,7 @@ export function MultiBenchPanel(props: Props) {
     running,
     activeSlotIndex,
     judgeRunning,
+    suiteProgress,
     onRunJudge,
     onRetrySlot,
     onExportRun,
@@ -110,6 +115,7 @@ export function MultiBenchPanel(props: Props) {
     onExportAllCsv,
     onCopyRun,
     onRerunPrompt,
+    onRunSuite,
     onDeleteRun,
     onClearRuns,
     onPickStarter,
@@ -133,6 +139,9 @@ export function MultiBenchPanel(props: Props) {
     }
   });
   const [presetName, setPresetName] = useState("");
+  const [suiteOpen, setSuiteOpen] = useState(false);
+  const [customSuiteText, setCustomSuiteText] = useState("");
+  const customSuitePrompts = parseBenchSuitePrompts(customSuiteText);
 
   const persistPresets = (next: BenchQueuePreset[]) => {
     setPresets(next);
@@ -314,6 +323,15 @@ export function MultiBenchPanel(props: Props) {
             </button>
             <button
               type="button"
+              className={`${styles.smallBtn} ${suiteOpen ? styles.smallBtnAccent : ""}`}
+              onClick={() => setSuiteOpen((v) => !v)}
+              title="Run a multi-prompt Eval Suite serially across your model queue"
+            >
+              <Icon name="sparkles" size={13} />
+              <span>{suiteOpen ? "Hide Eval Suites" : "Eval Suites"}</span>
+            </button>
+            <button
+              type="button"
               className={styles.smallBtn}
               onClick={() => setSetupOpen((v) => !v)}
             >
@@ -332,6 +350,66 @@ export function MultiBenchPanel(props: Props) {
             )}
           </div>
         </div>
+
+        {suiteOpen && (
+          <div className={styles.suiteDrawer} aria-label="Multi-Prompt Eval Suites">
+            <div className={styles.suiteHeader}>
+              <div>
+                <div className={styles.setupTitle}>Multi-Prompt Eval Suites (Batch Runner)</div>
+                <div className={styles.setupSub}>
+                  Run a pack of prompts serially across your {slots.length}-model queue — results automatically aggregate in the Cross-Run Leaderboard.
+                </div>
+              </div>
+            </div>
+            <div className={styles.suitePacksRow}>
+              {BUILTIN_BENCH_SUITES.map((suite) => (
+                <div key={suite.id} className={styles.suitePackCard}>
+                  <div className={styles.suitePackTitle}>{suite.name}</div>
+                  <div className={styles.suitePackDesc}>{suite.description}</div>
+                  <button
+                    type="button"
+                    className={`${styles.smallBtn} ${styles.smallBtnAccent}`}
+                    disabled={running || judgeRunning}
+                    onClick={() => {
+                      setSuiteOpen(false);
+                      onRunSuite(suite.prompts, suite.name);
+                    }}
+                  >
+                    Run {suite.prompts.length} Prompts
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className={styles.suiteCustomWrap}>
+              <textarea
+                className={styles.suiteTextarea}
+                rows={4}
+                disabled={running || judgeRunning}
+                placeholder="Or paste custom prompts here (one per line, or separate multi-line prompts with a line containing ---)…"
+                value={customSuiteText}
+                onChange={(e) => setCustomSuiteText(e.target.value)}
+              />
+              <div className={styles.suiteCustomActions}>
+                <span className={styles.setupSub}>
+                  {customSuitePrompts.length > 0
+                    ? `${customSuitePrompts.length} prompt${customSuitePrompts.length === 1 ? "" : "s"} detected (max 20)`
+                    : "Enter 2+ prompts to batch-evaluate your queue"}
+                </span>
+                <button
+                  type="button"
+                  className={`${styles.smallBtn} ${styles.smallBtnAccent}`}
+                  disabled={running || judgeRunning || customSuitePrompts.length === 0}
+                  onClick={() => {
+                    setSuiteOpen(false);
+                    onRunSuite(customSuitePrompts, `Custom Suite (${customSuitePrompts.length})`);
+                  }}
+                >
+                  Run Custom Suite ({customSuitePrompts.length})
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {setupOpen && (
           <div className={styles.setupBody}>
@@ -632,6 +710,11 @@ export function MultiBenchPanel(props: Props) {
           <div className={styles.progressTop}>
             <span className={styles.progressTitle}>
               <span className={styles.pulseDot} />
+              {suiteProgress && (
+                <span className={styles.elapsedPill}>
+                  Suite {suiteProgress.current}/{suiteProgress.total}
+                </span>
+              )}
               <span>
                 {judgeRunning
                   ? `Quality Judge evaluating ${latestRun.results.filter((r) => r.status === "done").length} responses (${displayModelName(judgeSource.model) || judgeSource.provider})…`

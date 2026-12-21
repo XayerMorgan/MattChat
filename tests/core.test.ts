@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 
 import { APP_VERSION } from "../src/lib/appMeta";
 import {
+  BUILTIN_BENCH_SUITES,
   MAX_BENCH_PRESETS,
+  MAX_BENCH_SUITE_PROMPTS,
   MAX_PERSISTED_BENCH_RUNS,
   buildAllBenchRunsCsv,
   buildBenchComparativeMarkdown,
@@ -17,6 +19,7 @@ import {
   deserializeBenchState,
   findDuplicateBenchSlots,
   parseBenchJudgeSummary,
+  parseBenchSuitePrompts,
   serializeBenchPresets,
   serializeBenchState,
   sortBenchResults,
@@ -497,5 +500,25 @@ describe("sessionMetrics export & 10k-row stress torture tests", () => {
     assert.equal(board.length, 4);
     assert.equal(board[0].runs, 2500);
     assert.ok(elapsedMs < 500, `Expected <500ms, got ${elapsedMs}ms`);
+  });
+});
+
+describe("multi-prompt eval suites parser", () => {
+  it("parses newline-delimited and --- block-delimited prompts with cap & empty safety", () => {
+    assert.deepEqual(parseBenchSuitePrompts(""), []);
+    assert.deepEqual(parseBenchSuitePrompts("   \n\n  "), []);
+
+    const byLine = parseBenchSuitePrompts("Prompt 1\n\nPrompt 2\n  Prompt 3  ");
+    assert.deepEqual(byLine, ["Prompt 1", "Prompt 2", "Prompt 3"]);
+
+    const byDash = parseBenchSuitePrompts("Line 1A\nLine 1B\n---\nPrompt 2\n---\n\nPrompt 3");
+    assert.deepEqual(byDash, ["Line 1A\nLine 1B", "Prompt 2", "Prompt 3"]);
+
+    const huge = Array.from({ length: 40 }, (_, i) => `P${i}`).join("\n");
+    assert.equal(parseBenchSuitePrompts(huge).length, MAX_BENCH_SUITE_PROMPTS);
+    assert.ok(BUILTIN_BENCH_SUITES.length >= 3);
+    for (const s of BUILTIN_BENCH_SUITES) {
+      assert.ok(s.prompts.length >= 3);
+    }
   });
 });

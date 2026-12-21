@@ -865,3 +865,81 @@
   color: var(--accent-300, var(--accent));
 }
 
+.suiteDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--bg-elevated, #171615);
+  border: 1px solid color-mix(in oklch, var(--accent) 35%, var(--border));
+}
+
+.suiteHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.suitePacksRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 860px) {
+  .suitePacksRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+.suitePackCard {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-surface, #1d1c1b);
+  border: 1px solid var(--border);
+}
+
+.suitePackTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.suitePackDesc {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.suiteCustomWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.suiteTextarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface, #1d1c1b);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  resize: vertical;
+}
+
+.suiteCustomActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+

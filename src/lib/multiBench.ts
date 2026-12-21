@@ -1058,5 +1058,69 @@ export function deserializeBenchPresets(raw: string | null | undefined): BenchQu
   return out;
 }
 
+export const MAX_BENCH_SUITE_PROMPTS = 20;
+
+export type BenchEvalSuite = {
+  id: string;
+  name: string;
+  description: string;
+  prompts: string[];
+};
+
+export const BUILTIN_BENCH_SUITES: BenchEvalSuite[] = [
+  {
+    id: "reasoning-3",
+    name: "Reasoning & Logic (3)",
+    description: "Multi-step deduction, trade-off analysis, and edge-case reasoning.",
+    prompts: [
+      "A local server has 64 GB unified memory. Compare running one 70B Q4 model vs. two 14B Q8 models concurrently for a 10-person team. Give concrete latency, throughput, and failure-mode trade-offs.",
+      "Three engineers each make one statement about a production outage: Alice says 'Bob deployed the bad config'; Bob says 'Charlie broke the cache'; Charlie says 'Bob is lying'. Exactly one engineer is telling the truth. Who caused the outage, and show your step-by-step proof.",
+      "Design a concise rubric to evaluate whether an LLM answer is genuinely well-reasoned vs. confidently hallucinating. Include 3 concrete red flags.",
+    ],
+  },
+  {
+    id: "systems-code-3",
+    name: "Systems & Code (3)",
+    description: "SQLite/DuckDB architecture, TypeScript streaming, and debugging.",
+    prompts: [
+      "Compare PostgreSQL, SQLite, and DuckDB for a local-first analytics app. Give concrete trade-offs, failure modes, and a clear recommendation.",
+      "Write a minimal, zero-dependency TypeScript function that parses an NDJSON stream chunk-by-chunk across arbitrary UTF-8 boundaries, handling malformed lines safely without crashing.",
+      "Explain how KV-cache quantization affects reasoning quality vs. throughput in local LLMs, and when to turn it off.",
+    ],
+  },
+  {
+    id: "strategy-3",
+    name: "Executive Strategy (3)",
+    description: "Privacy-first AI rollout, risk matrix, and ROI framing.",
+    prompts: [
+      "Design a 30-day rollout plan for an organization adopting local open-weights AI while maintaining strict data privacy.",
+      "Draft a crisp 1-page executive memo weighing local on-prem LLM inference vs. cloud APIs for sensitive customer support transcripts. Include a 4-row risk matrix.",
+      "Create a 5-point checklist for auditing whether a team's AI workflow leaks proprietary data or credentials.",
+    ],
+  },
+];
+
+/**
+ * Parse a raw multi-prompt suite string into clean prompts.
+ * - If `---` separator lines exist, splits on `---` (preserving multi-line prompts).
+ * - Otherwise splits on non-empty lines.
+ * - Caps at MAX_BENCH_SUITE_PROMPTS (20) to prevent runaway overnight queues.
+ */
+export function parseBenchSuitePrompts(raw: string | null | undefined): string[] {
+  if (!raw || typeof raw !== "string") return [];
+  const normalized = raw.replace(/\r\n/g, "\n").trim();
+  if (!normalized) return [];
+
+  const hasSeparator = /^\s*---+\s*$/m.test(normalized);
+  const parts = hasSeparator
+    ? normalized.split(/^\s*---+\s*$/m)
+    : normalized.split("\n");
+
+  return parts
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0)
+    .slice(0, MAX_BENCH_SUITE_PROMPTS);
+}
+
 
 

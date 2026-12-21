@@ -406,6 +406,11 @@ export default function Home() {
   const [benchRunning, setBenchRunning] = useState(false);
   const [benchActiveIndex, setBenchActiveIndex] = useState(0);
   const [benchJudgeRunning, setBenchJudgeRunning] = useState(false);
+  const [benchSuiteProgress, setBenchSuiteProgress] = useState<{
+    current: number;
+    total: number;
+    name?: string;
+  } | null>(null);
   const benchAbortRef = useRef(false);
   const autopilotAbortRef = useRef(false);
   const autoJudgePendingRef = useRef(false);
@@ -2986,7 +2991,8 @@ export default function Home() {
 
   const runMultiBench = async (
     prompt: string,
-    attsSnapshot: PreparedAttachment[]
+    attsSnapshot: PreparedAttachment[],
+    opts?: { awaitJudge?: boolean }
   ) => {
     const runId = `bench-${uid()}`;
     const startedIso = nowIso();
@@ -3306,13 +3312,48 @@ export default function Home() {
     }
 
     if (benchAutoJudge && !benchAbortRef.current && completedCount >= 1) {
-      window.setTimeout(() => {
-        void runBenchJudge(runId);
-      }, 120);
+      if (opts?.awaitJudge) {
+        await runBenchJudge(runId);
+      } else {
+        window.setTimeout(() => {
+          void runBenchJudge(runId);
+        }, 120);
+      }
     } else if (!benchAbortRef.current) {
       setStatus(
         `Serial Benchmark finished (${completedCount}/${slotsToRun.length} models completed).`
       );
+    }
+  };
+
+  const runMultiBenchSuite = async (prompts: string[], suiteName?: string) => {
+    const clean = prompts.map((p) => p.trim()).filter(Boolean);
+    if (!clean.length || busyRef.current || benchRunning || benchJudgeRunning) return;
+    benchAbortRef.current = false;
+    setBenchSuiteProgress({ current: 1, total: clean.length, name: suiteName });
+    try {
+      for (let idx = 0; idx < clean.length; idx++) {
+        if (benchAbortRef.current) break;
+        setBenchSuiteProgress({
+          current: idx + 1,
+          total: clean.length,
+          name: suiteName,
+        });
+        setStatus(
+          `Eval Suite ${idx + 1}/${clean.length}${suiteName ? ` (${suiteName})` : ""}…`
+        );
+        await runMultiBench(clean[idx], [], { awaitJudge: true });
+        if (idx < clean.length - 1 && !benchAbortRef.current) {
+          await new Promise((resolve) => window.setTimeout(resolve, 400));
+        }
+      }
+      if (!benchAbortRef.current) {
+        setStatus(
+          `Eval Suite complete: ${clean.length} prompts benchmarked across ${benchSlots.length} models.`
+        );
+      }
+    } finally {
+      setBenchSuiteProgress(null);
     }
   };
 
@@ -5087,6 +5128,7 @@ export default function Home() {
       running={benchRunning}
       activeSlotIndex={benchActiveIndex}
       judgeRunning={benchJudgeRunning}
+      suiteProgress={benchSuiteProgress}
       onRunJudge={(id) => void runBenchJudge(id)}
       onRetrySlot={(id, idx) => void retryBenchSlot(id, idx)}
       onExportRun={exportBenchRun}
@@ -5094,6 +5136,7 @@ export default function Home() {
       onExportAllCsv={exportAllBenchCsv}
       onCopyRun={copyBenchRun}
       onRerunPrompt={(p) => void send(p)}
+      onRunSuite={(prompts, name) => void runMultiBenchSuite(prompts, name)}
       onDeleteRun={deleteBenchRun}
       onClearRuns={resetAllChats}
       onPickStarter={(p) => setInput(p)}
