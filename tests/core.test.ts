@@ -25,6 +25,7 @@ import {
   buildBenchTelemetryCsv,
   computeBenchHighlights,
   computeBenchLeaderboard,
+  computeBenchParetoPlot,
   countWords,
   deserializeBenchPresets,
   deserializeBenchState,
@@ -747,5 +748,70 @@ describe("personalities & attachments pure helpers", () => {
 
     assert.equal(dataUrlToBase64("data:audio/wav;base64,QUJD"), "QUJD");
     assert.equal(dataUrlToBase64("RAWBASE64"), "RAWBASE64");
+  });
+});
+
+describe("Pareto Speed-vs-Quality frontier plot", () => {
+  it("identifies Pareto-optimal models and excludes dominated models from frontier", () => {
+    assert.equal(computeBenchParetoPlot([]), null);
+
+    const plot = computeBenchParetoPlot([
+      {
+        key: "lmstudio::fast",
+        provider: "lmstudio",
+        model: "fast",
+        displayName: "fast",
+        runs: 2,
+        completed: 2,
+        passRate: 100,
+        avgLatencyMs: 1200,
+        avgTtftMs: 150,
+        avgTps: 110,
+        avgWords: 120,
+        judgeWins: 0,
+        judgeScoresCount: 2,
+        avgJudgePct: 80,
+      },
+      {
+        key: "lmstudio::smart",
+        provider: "lmstudio",
+        model: "smart",
+        displayName: "smart",
+        runs: 2,
+        completed: 2,
+        passRate: 100,
+        avgLatencyMs: 3200,
+        avgTtftMs: 400,
+        avgTps: 55,
+        avgWords: 280,
+        judgeWins: 2,
+        judgeScoresCount: 2,
+        avgJudgePct: 95,
+      },
+      {
+        key: "lmstudio::dominated",
+        provider: "lmstudio",
+        model: "dominated",
+        displayName: "dominated",
+        runs: 2,
+        completed: 2,
+        passRate: 100,
+        avgLatencyMs: 4500,
+        avgTtftMs: 600,
+        avgTps: 40,
+        avgWords: 200,
+        judgeWins: 0,
+        judgeScoresCount: 2,
+        avgJudgePct: 75,
+      },
+    ]);
+
+    assert.ok(plot);
+    assert.equal(plot.yAxisLabel, "Judge Avg %");
+    assert.deepEqual(
+      plot.frontier.map((p) => p.displayName),
+      ["smart", "fast"]
+    );
+    assert.equal(plot.points.find((p) => p.displayName === "dominated")?.isPareto, false);
   });
 });

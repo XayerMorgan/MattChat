@@ -1233,5 +1233,80 @@ export function buildBenchLeaderboardMarkdown(runs: BenchRun[]): string {
   return lines.join("\n") + "\n";
 }
 
+export type BenchParetoPoint = {
+  key: string;
+  displayName: string;
+  tps: number;
+  qualityPct: number;
+  /** Normalized 0..100 coordinates inside the plot area */
+  xPct: number;
+  yPct: number;
+  isPareto: boolean;
+};
+
+export type BenchParetoPlot = {
+  points: BenchParetoPoint[];
+  frontier: BenchParetoPoint[];
+  minTps: number;
+  maxTps: number;
+  yAxisLabel: "Judge Avg %" | "Pass Rate %";
+};
+
+/**
+ * Compute Speed (tok/s) vs. Quality (Judge Avg % when available, else Pass Rate %)
+ * scatter coordinates and the Pareto-optimal frontier (models not dominated in both).
+ */
+export function computeBenchParetoPlot(
+  rows: BenchLeaderboardRow[]
+): BenchParetoPlot | null {
+  if (!Array.isArray(rows) || rows.length < 2) return null;
+
+  const hasJudge = rows.some((r) => r.avgJudgePct != null);
+  const yAxisLabel = hasJudge ? "Judge Avg %" : "Pass Rate %";
+
+  const valid = rows
+    .filter((r) => r.avgTps != null && Number.isFinite(r.avgTps) && r.avgTps > 0)
+    .map((r) => ({
+      key: r.key,
+      displayName: r.displayName,
+      tps: r.avgTps as number,
+      qualityPct: hasJudge ? (r.avgJudgePct ?? r.passRate) : r.passRate,
+    }));
+
+  if (valid.length < 2) return null;
+
+  const minTps = Math.min(...valid.map((v) => v.tps));
+  const maxTps = Math.max(...valid.map((v) => v.tps));
+  const tpsSpan = Math.max(maxTps - minTps, 1);
+
+  const points: BenchParetoPoint[] = valid.map((p) => {
+    const dominated = valid.some(
+      (other) =>
+        other.key !== p.key &&
+        other.tps >= p.tps &&
+        other.qualityPct >= p.qualityPct &&
+        (other.tps > p.tps || other.qualityPct > p.qualityPct)
+    );
+    return {
+      ...p,
+      xPct: maxTps === minTps ? 50 : Math.round(((p.tps - minTps) / tpsSpan) * 1000) / 10,
+      yPct: Math.max(0, Math.min(100, Math.round(p.qualityPct * 10) / 10)),
+      isPareto: !dominated,
+    };
+  });
+
+  const frontier = points
+    .filter((p) => p.isPareto)
+    .sort((a, b) => a.tps - b.tps);
+
+  return {
+    points,
+    frontier,
+    minTps,
+    maxTps,
+    yAxisLabel,
+  };
+}
+
 
 

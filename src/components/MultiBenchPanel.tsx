@@ -21,6 +21,7 @@ import {
   buildBenchLeaderboardMarkdown,
   computeBenchHighlights,
   computeBenchLeaderboard,
+  computeBenchParetoPlot,
   deserializeBenchPresets,
   filterBenchRuns,
   findDuplicateBenchSlots,
@@ -323,6 +324,7 @@ export function MultiBenchPanel(props: Props) {
   const orderedRuns = [...runs].reverse();
   const visibleRuns = filterBenchRuns(orderedRuns, runFilter);
   const leaderboard = runs.length >= 2 ? computeBenchLeaderboard(runs) : [];
+  const paretoPlot = leaderboard.length >= 2 ? computeBenchParetoPlot(leaderboard) : null;
 
   return (
     <div className={styles.root}>
@@ -975,6 +977,88 @@ export function MultiBenchPanel(props: Props) {
               </tbody>
             </table>
           </div>
+          {paretoPlot && (
+            <div className={styles.paretoWrap}>
+              <div className={styles.paretoMeta}>
+                <span>
+                  Pareto Frontier · Speed (tok/s) vs. {paretoPlot.yAxisLabel}
+                </span>
+                <span>
+                  ★ Optimal ({paretoPlot.frontier.map((f) => f.displayName).join(", ")})
+                </span>
+              </div>
+              <svg
+                className={styles.paretoSvg}
+                viewBox="0 0 640 190"
+                role="img"
+                aria-label={`Speed vs ${paretoPlot.yAxisLabel} Pareto frontier chart`}
+              >
+                {/* Gridlines */}
+                {[0, 25, 50, 75, 100].map((pct) => {
+                  const y = 155 - (pct / 100) * 130;
+                  return (
+                    <g key={pct}>
+                      <line x1="48" y1={y} x2="615" y2={y} stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
+                      <text x="42" y={y + 4} textAnchor="end" fontSize="10" fill="var(--text-muted)">
+                        {pct}%
+                      </text>
+                    </g>
+                  );
+                })}
+                {/* Axis labels */}
+                <text x="330" y="182" textAnchor="middle" fontSize="10" fill="var(--text-muted)">
+                  Throughput ({paretoPlot.minTps.toFixed(0)} → {paretoPlot.maxTps.toFixed(0)} tok/s)
+                </text>
+                {/* Pareto Frontier Polyline */}
+                {paretoPlot.frontier.length >= 2 && (
+                  <polyline
+                    fill="none"
+                    stroke="var(--success)"
+                    strokeWidth="2"
+                    strokeDasharray="5 3"
+                    points={paretoPlot.frontier
+                      .map((p) => {
+                        const cx = 62 + (p.xPct / 100) * 535;
+                        const cy = 155 - (p.yPct / 100) * 130;
+                        return `${cx.toFixed(1)},${cy.toFixed(1)}`;
+                      })
+                      .join(" ")}
+                  />
+                )}
+                {/* Model Scatter Points */}
+                {paretoPlot.points.map((p) => {
+                  const cx = 62 + (p.xPct / 100) * 535;
+                  const cy = 155 - (p.yPct / 100) * 130;
+                  return (
+                    <g key={p.key}>
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={p.isPareto ? 6 : 4.5}
+                        fill={p.isPareto ? "var(--success)" : "var(--b)"}
+                        stroke="var(--bg)"
+                        strokeWidth="1.5"
+                      >
+                        <title>
+                          {p.displayName}: {p.tps.toFixed(1)} tok/s · {p.qualityPct.toFixed(1)}% ({p.isPareto ? "Pareto Optimal" : "Dominated"})
+                        </title>
+                      </circle>
+                      <text
+                        x={cx + (cx > 500 ? -8 : 8)}
+                        y={cy + 3}
+                        textAnchor={cx > 500 ? "end" : "start"}
+                        fontSize="10.5"
+                        fontWeight={p.isPareto ? 700 : 500}
+                        fill={p.isPareto ? "var(--text)" : "var(--text-muted)"}
+                      >
+                        {p.isPareto ? `★ ${p.displayName}` : p.displayName}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+          )}
         </section>
       )}
 

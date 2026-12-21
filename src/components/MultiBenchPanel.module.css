@@ -1038,3 +1038,31 @@
   user-select: none;
 }
 
+.paretoWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-elevated, #171615);
+  border: 1px solid var(--border);
+}
+
+.paretoMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.paretoSvg {
+  width: 100%;
+  height: auto;
+  max-height: 200px;
+  display: block;
+}
+
