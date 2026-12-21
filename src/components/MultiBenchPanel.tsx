@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CopyBox } from "@/components/CopyBox";
 import { ErrorCard } from "@/components/ErrorCard";
 import { Icon } from "@/components/Icon";
@@ -20,6 +20,7 @@ import {
   computeBenchHighlights,
   computeBenchLeaderboard,
   deserializeBenchPresets,
+  filterBenchRuns,
   findDuplicateBenchSlots,
   fmtBenchMs,
   fmtBenchTok,
@@ -69,6 +70,8 @@ type Props = {
   onExportRun: (runId: string) => void;
   onExportCsv: (runId: string) => void;
   onExportAllCsv: () => void;
+  onExportRunsJson: () => void;
+  onImportRunsJson: (raw: string) => { imported: number; error?: string };
   onCopyRun: (runId: string) => Promise<boolean>;
   onRerunPrompt: (prompt: string) => void;
   onRunSuite: (prompts: string[], suiteName?: string) => void;
@@ -113,6 +116,8 @@ export function MultiBenchPanel(props: Props) {
     onExportRun,
     onExportCsv,
     onExportAllCsv,
+    onExportRunsJson,
+    onImportRunsJson,
     onCopyRun,
     onRerunPrompt,
     onRunSuite,
@@ -141,7 +146,27 @@ export function MultiBenchPanel(props: Props) {
   const [presetName, setPresetName] = useState("");
   const [suiteOpen, setSuiteOpen] = useState(false);
   const [customSuiteText, setCustomSuiteText] = useState("");
+  const [runFilter, setRunFilter] = useState("");
+  const [importNotice, setImportNotice] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const customSuitePrompts = parseBenchSuitePrompts(customSuiteText);
+
+  const handleImportFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = onImportRunsJson(text);
+      setImportNotice(
+        res.error
+          ? res.error
+          : `Imported ${res.imported} benchmark run${res.imported === 1 ? "" : "s"}.`
+      );
+      window.setTimeout(() => setImportNotice(null), 4000);
+    } catch {
+      setImportNotice("Could not read JSON file.");
+      window.setTimeout(() => setImportNotice(null), 4000);
+    }
+  };
 
   const persistPresets = (next: BenchQueuePreset[]) => {
     setPresets(next);
@@ -263,6 +288,7 @@ export function MultiBenchPanel(props: Props) {
   const latestRun = runs[runs.length - 1];
   const duplicateModels = findDuplicateBenchSlots(slots);
   const orderedRuns = [...runs].reverse();
+  const visibleRuns = filterBenchRuns(orderedRuns, runFilter);
   const leaderboard = runs.length >= 2 ? computeBenchLeaderboard(runs) : [];
 
   return (
@@ -337,6 +363,27 @@ export function MultiBenchPanel(props: Props) {
             >
               {setupOpen ? "Hide Queue" : "Edit Queue"}
             </button>
+            <button
+              type="button"
+              className={styles.smallBtn}
+              disabled={running || judgeRunning}
+              onClick={() => importInputRef.current?.click()}
+              title="Import shared benchmark runs from a MattChat JSON bundle"
+            >
+              <Icon name="file" size={13} />
+              <span>Import JSON</span>
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json,.json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                void handleImportFile(file);
+              }}
+            />
             {runs.length > 0 && (
               <button
                 type="button"
@@ -887,7 +934,65 @@ export function MultiBenchPanel(props: Props) {
       )}
 
       {/* ── Completed & Active Benchmark Runs (newest first) ── */}
-      {orderedRuns.map((run) => {
+      {(runs.length > 0 || importNotice) && (
+        <div className={styles.runsFilterBar}>
+          <input
+            type="search"
+            aria-label="Filter benchmark runs"
+            className={styles.runsFilterInput}
+            placeholder="Filter runs by prompt, model, or provider…"
+            value={runFilter}
+            onChange={(e) => setRunFilter(e.target.value)}
+          />
+          <span className={styles.setupSub}>
+            Showing {visibleRuns.length} of {runs.length} run{runs.length === 1 ? "" : "s"}
+          </span>
+          {runFilter.trim() && (
+            <button
+              type="button"
+              className={styles.smallBtn}
+              onClick={() => setRunFilter("")}
+            >
+              Clear Filter
+            </button>
+          )}
+          {runs.length > 0 && (
+            <button
+              type="button"
+              className={styles.smallBtn}
+              disabled={running}
+              onClick={onExportRunsJson}
+              title="Download all saved benchmark runs as a portable JSON bundle"
+            >
+              <Icon name="download" size={13} />
+              <span>Export JSON</span>
+            </button>
+          )}
+          {importNotice && (
+            <span className={styles.elapsedPill} role="status">
+              {importNotice}
+            </span>
+          )}
+        </div>
+      )}
+
+      {runs.length > 0 && visibleRuns.length === 0 && (
+        <div className={styles.runBlock}>
+          <div className={styles.setupSub}>
+            No benchmark runs match <strong>“{runFilter.trim()}”</strong>.{" "}
+            <button
+              type="button"
+              className={styles.smallBtn}
+              style={{ marginLeft: 8 }}
+              onClick={() => setRunFilter("")}
+            >
+              Clear Filter
+            </button>
+          </div>
+        </div>
+      )}
+
+      {visibleRuns.map((run) => {
         const highlights = computeBenchHighlights(run.results);
         const maxTime = Math.max(...run.results.map((r) => r.latencyMs ?? 0), 1);
         const maxTps = Math.max(...run.results.map((r) => r.tokensPerSec ?? 0), 1);

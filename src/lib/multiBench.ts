@@ -1122,5 +1122,76 @@ export function parseBenchSuitePrompts(raw: string | null | undefined): string[]
     .slice(0, MAX_BENCH_SUITE_PROMPTS);
 }
 
+/**
+ * Filter saved benchmark runs by prompt text, model id/display name, or provider.
+ */
+export function filterBenchRuns(runs: BenchRun[], query: string): BenchRun[] {
+  const q = (query || "").trim().toLowerCase();
+  if (!q) return runs;
+  return runs.filter((run) => {
+    if ((run.prompt || "").toLowerCase().includes(q)) return true;
+    for (const r of run.results) {
+      if ((r.model || "").toLowerCase().includes(q)) return true;
+      if ((displayModelName(r.model) || "").toLowerCase().includes(q)) return true;
+      if ((r.provider || "").toLowerCase().includes(q)) return true;
+      if ((PROVIDER_META[r.provider]?.shortName || "").toLowerCase().includes(q)) return true;
+    }
+    if (run.judge?.model && run.judge.model.toLowerCase().includes(q)) return true;
+    return false;
+  });
+}
+
+/**
+ * Export full benchmark runs as a portable JSON bundle for team sharing / backup.
+ */
+export function serializeBenchRunsBundle(runs: BenchRun[], appVersion: string): string {
+  return JSON.stringify(
+    {
+      format: "mattchat-bench-bundle",
+      schemaVersion: 1,
+      appVersion,
+      exportedIso: new Date().toISOString(),
+      runs: Array.isArray(runs) ? runs : [],
+    },
+    null,
+    2
+  );
+}
+
+/**
+ * Safely parse and sanitize an imported JSON benchmark bundle (or raw BenchRun[]).
+ * Reuses deserializeBenchState so interrupted/malformed records are recovered cleanly.
+ */
+export function parseBenchRunsBundle(raw: string | null | undefined): BenchRun[] {
+  if (!raw || typeof raw !== "string") return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  const candidateRuns = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === "object" && Array.isArray((parsed as { runs?: unknown }).runs)
+      ? (parsed as { runs: unknown[] }).runs
+      : null;
+  if (!candidateRuns || !candidateRuns.length) return [];
+
+  const sanitized = deserializeBenchState(
+    JSON.stringify({ slots: [], judgeCriteria: "", autoJudge: true, runs: candidateRuns })
+  );
+  return sanitized?.runs || [];
+}
+
+/**
+ * Merge imported runs into existing runs, deduplicating by run.id and capping cleanly.
+ */
+export function mergeBenchRuns(existing: BenchRun[], incoming: BenchRun[]): BenchRun[] {
+  const byId = new Map<string, BenchRun>();
+  for (const r of existing) byId.set(r.id, r);
+  for (const r of incoming) byId.set(r.id, r);
+  return Array.from(byId.values()).slice(-MAX_PERSISTED_BENCH_RUNS);
+}
+
 
 

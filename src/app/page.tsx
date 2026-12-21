@@ -75,6 +75,9 @@ import {
   buildBenchTelemetryCsv,
   countWords,
   deserializeBenchState,
+  mergeBenchRuns,
+  parseBenchRunsBundle,
+  serializeBenchRunsBundle,
   serializeBenchState,
   type BenchRun,
   type BenchSlot,
@@ -87,6 +90,7 @@ import { AttachHelpModal } from "@/components/AttachHelpModal";
 import {
   APP_BRAND,
   APP_TAGLINE,
+  APP_VERSION,
   appBuiltByLabel,
   appVersionLabel,
 } from "@/lib/appMeta";
@@ -3659,6 +3663,35 @@ export default function Home() {
     setStatus(`Exported ${runsList.length} benchmark runs to CSV.`);
   }, []);
 
+  const exportBenchRunsJson = useCallback(() => {
+    const runsList = benchRunsRef.current;
+    if (!runsList.length) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const json = serializeBenchRunsBundle(runsList, APP_VERSION);
+    const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `mattchat-benchmarks-${stamp}.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus(`Exported ${runsList.length} benchmark runs as JSON bundle.`);
+  }, []);
+
+  const importBenchRunsJson = useCallback(
+    (raw: string): { imported: number; error?: string } => {
+      const parsed = parseBenchRunsBundle(raw);
+      if (!parsed.length) {
+        setStatus("Import failed: no valid benchmark runs found in JSON.");
+        return { imported: 0, error: "No valid benchmark runs found in JSON." };
+      }
+      setBenchRuns((prev) => mergeBenchRuns(prev, parsed));
+      setStatus(`Imported ${parsed.length} benchmark run(s) into Multi-Model history.`);
+      return { imported: parsed.length };
+    },
+    []
+  );
+
   const copyBenchRun = useCallback(async (runId: string): Promise<boolean> => {
     const target = benchRunsRef.current.find((r) => r.id === runId);
     if (!target) return false;
@@ -5134,6 +5167,8 @@ export default function Home() {
       onExportRun={exportBenchRun}
       onExportCsv={exportBenchCsv}
       onExportAllCsv={exportAllBenchCsv}
+      onExportRunsJson={exportBenchRunsJson}
+      onImportRunsJson={importBenchRunsJson}
       onCopyRun={copyBenchRun}
       onRerunPrompt={(p) => void send(p)}
       onRunSuite={(prompts, name) => void runMultiBenchSuite(prompts, name)}

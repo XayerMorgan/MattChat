@@ -943,3 +943,25 @@
   flex-wrap: wrap;
 }
 
+.runsFilterBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--bg-surface, #1d1c1b);
+  border: 1px solid var(--border);
+}
+
+.runsFilterInput {
+  flex: 1 1 240px;
+  min-width: 180px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, #171615);
+  color: var(--text);
+  font-size: 12.5px;
+}
+

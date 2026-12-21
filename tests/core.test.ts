@@ -17,10 +17,14 @@ import {
   countWords,
   deserializeBenchPresets,
   deserializeBenchState,
+  filterBenchRuns,
   findDuplicateBenchSlots,
+  mergeBenchRuns,
   parseBenchJudgeSummary,
+  parseBenchRunsBundle,
   parseBenchSuitePrompts,
   serializeBenchPresets,
+  serializeBenchRunsBundle,
   serializeBenchState,
   sortBenchResults,
   type BenchQueuePreset,
@@ -520,5 +524,57 @@ describe("multi-prompt eval suites parser", () => {
     for (const s of BUILTIN_BENCH_SUITES) {
       assert.ok(s.prompts.length >= 3);
     }
+  });
+});
+
+describe("benchmark run filtering & JSON bundle import/export", () => {
+  it("filters runs by prompt, model name, or provider case-insensitively", () => {
+    const r1: BenchRun = {
+      id: "f1",
+      prompt: "Compare DuckDB vs SQLite",
+      startedIso: "2026-12-20T12:00:00.000Z",
+      fastMode: true,
+      results: [makeResult({ model: "org/gemma-3-27b", provider: "lmstudio" })],
+    };
+    const r2: BenchRun = {
+      id: "f2",
+      prompt: "Write a Python scraper",
+      startedIso: "2026-12-20T12:05:00.000Z",
+      fastMode: false,
+      results: [makeResult({ model: "gpt-4o", provider: "openai" })],
+    };
+
+    assert.equal(filterBenchRuns([r1, r2], "").length, 2);
+    assert.deepEqual(filterBenchRuns([r1, r2], "duckdb").map((r) => r.id), ["f1"]);
+    assert.deepEqual(filterBenchRuns([r1, r2], "OpenAI").map((r) => r.id), ["f2"]);
+    assert.deepEqual(filterBenchRuns([r1, r2], "nonexistent-xyz"), []);
+  });
+
+  it("round-trips JSON bundles, rejects corrupt payloads, and deduplicates merges", () => {
+    assert.deepEqual(parseBenchRunsBundle("{not json"), []);
+    assert.deepEqual(parseBenchRunsBundle('{"runs":[]}'), []);
+
+    const r1: BenchRun = {
+      id: "b1",
+      prompt: "Prompt 1",
+      startedIso: "2026-12-20T12:00:00.000Z",
+      fastMode: true,
+      results: [makeResult({ model: "gemma-3-27b" })],
+    };
+    const r2: BenchRun = {
+      id: "b2",
+      prompt: "Prompt 2",
+      startedIso: "2026-12-20T12:05:00.000Z",
+      fastMode: false,
+      results: [makeResult({ model: "qwen3.8-27b" })],
+    };
+
+    const raw = serializeBenchRunsBundle([r1, r2], APP_VERSION);
+    const parsed = parseBenchRunsBundle(raw);
+    assert.equal(parsed.length, 2);
+    assert.equal(parsed[0].id, "b1");
+
+    const merged = mergeBenchRuns([r1], [r1, r2]);
+    assert.deepEqual(merged.map((r) => r.id), ["b1", "b2"]);
   });
 });
