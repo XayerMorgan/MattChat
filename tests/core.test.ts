@@ -61,6 +61,8 @@ import {
   prepareMessagesForSpeed,
   resolveMaxTokens,
 } from "../src/lib/speed";
+import { getClientId, mattchatHeaders } from "../src/lib/clientId";
+import { looksIncompleteStructuredAnswer } from "../src/lib/streamClient";
 import { ThinkingSplitter } from "../src/lib/thinking";
 import { computeTextDiff } from "../src/lib/textDiff";
 import { durationBetween, formatDurationMs } from "../src/lib/time";
@@ -834,5 +836,39 @@ describe("Pareto Speed-vs-Quality frontier plot", () => {
     assert.doesNotMatch(html, /<img onerror=/);
     assert.match(html, /&lt;img onerror=alert\(1\)&gt;/);
     assert.match(html, /<svg viewBox="0 0 640 190"/);
+  });
+});
+
+describe("streamClient truncation detector & clientId headers", () => {
+  it("detects missing high-numbered sections and mid-sentence cutoffs in multi-part answers", () => {
+    const prompt = [
+      "1. Summarize architecture",
+      "2. List failure modes",
+      "3. Provide migration plan",
+      "4. Give final recommendation",
+    ].join("\n");
+
+    const truncated =
+      "1. Architecture summary: " +
+      "detail ".repeat(80) +
+      "\n2. Failure modes: " +
+      "risk ".repeat(40);
+    assert.equal(looksIncompleteStructuredAnswer(prompt, truncated), true);
+
+    const complete =
+      "1. Architecture summary: " +
+      "detail ".repeat(80) +
+      "\n2. Failure modes: none critical.\n3. Migration plan: phased rollout.\n4. Recommendation: proceed with local LM Studio.";
+    assert.equal(looksIncompleteStructuredAnswer(prompt, complete), false);
+
+    // Short responses are never flagged
+    assert.equal(looksIncompleteStructuredAnswer(prompt, "Short answer."), false);
+  });
+
+  it("returns stable SSR fallback client id and merges custom request headers", () => {
+    assert.equal(getClientId(), "ssr");
+    const headers = mattchatHeaders({ "Content-Type": "application/json" });
+    assert.equal(headers["X-MattChat-Client-Id"], "ssr");
+    assert.equal(headers["Content-Type"], "application/json");
   });
 });

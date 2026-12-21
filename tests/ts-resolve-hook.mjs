@@ -7,6 +7,13 @@ registerHooks({
     try {
       return nextResolve(specifier, context);
     } catch (err) {
+      if (specifier.startsWith("@/")) {
+        const rel = specifier.slice(2);
+        const candidate = new URL(`../src/${rel}.ts`, import.meta.url);
+        if (existsSync(fileURLToPath(candidate))) {
+          return nextResolve(candidate.href, context);
+        }
+      }
       if (
         (specifier.startsWith("./") || specifier.startsWith("../")) &&
         context.parentURL

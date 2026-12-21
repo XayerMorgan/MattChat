@@ -127,8 +127,10 @@ const SECTIONS: Section[] = [
             <strong>2×2 / Full Width / Tabbed</strong> views, 1-click{" "}
             <strong>Response Diff vs. Top Ranked</strong>, a{" "}
             <strong>Top Ranked Quality Judge Banner</strong>, an automatic{" "}
-            <strong>Cross-Run Model Leaderboard</strong> (with 1-click{" "}
-            <strong>Copy Leaderboard</strong>), live{" "}
+            <strong>Cross-Run Model Leaderboard</strong> (with a{" "}
+            <strong>Pareto Speed-vs-Quality Chart</strong>, 1-click{" "}
+            <strong>Copy Leaderboard</strong>, and standalone{" "}
+            <strong>HTML Report</strong>), live{" "}
             <strong>Run Filtering</strong>, 1-click <strong>Re-run</strong>,{" "}
             <strong>Undo Delete</strong>, and single-model{" "}
             <strong>Retry</strong>, reload-safe persistence, and 1-click{" "}
