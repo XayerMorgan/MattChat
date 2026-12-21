@@ -77,6 +77,7 @@ import {
   deserializeBenchState,
   mergeBenchRuns,
   parseBenchRunsBundle,
+  restoreBenchRunAt,
   serializeBenchRunsBundle,
   serializeBenchState,
   type BenchRun,
@@ -3619,7 +3620,12 @@ export default function Home() {
 
   const deleteBenchRun = useCallback((runId: string) => {
     setBenchRuns((prev) => prev.filter((r) => r.id !== runId));
-    setStatus("Benchmark run removed.");
+    setStatus("Benchmark run removed (Undo available).");
+  }, []);
+
+  const restoreBenchRun = useCallback((run: BenchRun, index: number) => {
+    setBenchRuns((prev) => restoreBenchRunAt(prev, run, index));
+    setStatus("Benchmark run restored.");
   }, []);
 
   const exportBenchRun = useCallback((runId: string) => {
@@ -5173,6 +5179,7 @@ export default function Home() {
       onRerunPrompt={(p) => void send(p)}
       onRunSuite={(prompts, name) => void runMultiBenchSuite(prompts, name)}
       onDeleteRun={deleteBenchRun}
+      onRestoreRun={restoreBenchRun}
       onClearRuns={resetAllChats}
       onPickStarter={(p) => setInput(p)}
       onStop={stopCurrentRun}

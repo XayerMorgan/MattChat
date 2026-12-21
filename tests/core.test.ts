@@ -11,6 +11,7 @@ import {
   buildAllBenchRunsCsv,
   buildBenchComparativeMarkdown,
   buildBenchJudgeMessages,
+  buildBenchLeaderboardMarkdown,
   buildBenchTelemetryCsv,
   computeBenchHighlights,
   computeBenchLeaderboard,
@@ -23,6 +24,7 @@ import {
   parseBenchJudgeSummary,
   parseBenchRunsBundle,
   parseBenchSuitePrompts,
+  restoreBenchRunAt,
   serializeBenchPresets,
   serializeBenchRunsBundle,
   serializeBenchState,
@@ -673,5 +675,33 @@ describe("textDiff response comparison engine", () => {
     assert.equal(res.addedCount, 500);
     assert.equal(res.removedCount, 500);
     assert.ok(ms < 250, `Expected <250ms, got ${ms}ms`);
+  });
+});
+
+describe("undo delete restore & leaderboard markdown export", () => {
+  it("restores a deleted run at its exact original index without duplicating", () => {
+    const r1: BenchRun = { id: "u1", prompt: "P1", startedIso: "2026-12-20T12:00:00Z", fastMode: true, results: [makeResult()] };
+    const r2: BenchRun = { id: "u2", prompt: "P2", startedIso: "2026-12-20T12:01:00Z", fastMode: true, results: [makeResult()] };
+    const r3: BenchRun = { id: "u3", prompt: "P3", startedIso: "2026-12-20T12:02:00Z", fastMode: true, results: [makeResult()] };
+
+    const afterDelete = [r1, r3];
+    const restored = restoreBenchRunAt(afterDelete, r2, 1);
+    assert.deepEqual(restored.map((r) => r.id), ["u1", "u2", "u3"]);
+    // Calling restore again should be idempotent (no duplicates)
+    assert.deepEqual(restoreBenchRunAt(restored, r2, 1).map((r) => r.id), ["u1", "u2", "u3"]);
+  });
+
+  it("builds a GFM Markdown table for the Cross-Run Leaderboard", () => {
+    assert.equal(buildBenchLeaderboardMarkdown([]), "");
+    const r1: BenchRun = {
+      id: "m1",
+      prompt: "P1",
+      startedIso: "2026-12-20T12:00:00Z",
+      fastMode: true,
+      results: [makeResult({ model: "gemma-3-27b", latencyMs: 1800, tokensPerSec: 88 })],
+    };
+    const md = buildBenchLeaderboardMarkdown([r1]);
+    assert.match(md, /## MattChat Cross-Run Model Leaderboard \(1 Runs\)/);
+    assert.match(md, /\| ★ #1 \| `gemma-3-27b` \|/);
   });
 });

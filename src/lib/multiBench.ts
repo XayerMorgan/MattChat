@@ -1193,5 +1193,45 @@ export function mergeBenchRuns(existing: BenchRun[], incoming: BenchRun[]): Benc
   return Array.from(byId.values()).slice(-MAX_PERSISTED_BENCH_RUNS);
 }
 
+/**
+ * Non-destructively restore a deleted benchmark run at its original index
+ * (deduplicating if already present).
+ */
+export function restoreBenchRunAt(
+  runs: BenchRun[],
+  run: BenchRun,
+  index: number
+): BenchRun[] {
+  if (runs.some((r) => r.id === run.id)) return runs;
+  const clamped = Math.max(0, Math.min(index, runs.length));
+  const next = [...runs];
+  next.splice(clamped, 0, run);
+  return next.slice(-MAX_PERSISTED_BENCH_RUNS);
+}
+
+/**
+ * Build a clean GitHub-Flavored Markdown table for the Cross-Run Model Leaderboard
+ * so users can paste multi-prompt results into Slack, Notion, or PRs in 1 click.
+ */
+export function buildBenchLeaderboardMarkdown(runs: BenchRun[]): string {
+  const board = computeBenchLeaderboard(runs);
+  if (!board.length) return "";
+  const lines = [
+    `## MattChat Cross-Run Model Leaderboard (${runs.length} Runs)`,
+    "",
+    "| Rank | Model | Provider | Runs | Judge Avg | Wins | Pass Rate | Avg Time | Avg TTFT | Avg Speed |",
+    "|---|---|---|---|---|---|---|---|---|---|",
+  ];
+  board.forEach((row, idx) => {
+    const prov = PROVIDER_META[row.provider]?.shortName || row.provider;
+    const judgeStr = row.avgJudgePct != null ? `${row.avgJudgePct.toFixed(1)}%` : "—";
+    const winsStr = row.judgeWins > 0 ? String(row.judgeWins) : "—";
+    lines.push(
+      `| ${idx === 0 ? "★ #1" : `#${idx + 1}`} | \`${row.displayName}\` | ${prov} | ${row.completed}/${row.runs} | ${judgeStr} | ${winsStr} | ${row.passRate}% | ${fmtBenchMs(row.avgLatencyMs)} | ${fmtBenchMs(row.avgTtftMs)} | ${fmtBenchTps(row.avgTps)} |`
+    );
+  });
+  return lines.join("\n") + "\n";
+}
+
 
 

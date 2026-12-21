@@ -18,6 +18,7 @@ import {
   BENCH_PRESETS_STORAGE_KEY,
   BUILTIN_BENCH_SUITES,
   MAX_BENCH_PRESETS,
+  buildBenchLeaderboardMarkdown,
   computeBenchHighlights,
   computeBenchLeaderboard,
   deserializeBenchPresets,
@@ -77,6 +78,7 @@ type Props = {
   onRerunPrompt: (prompt: string) => void;
   onRunSuite: (prompts: string[], suiteName?: string) => void;
   onDeleteRun: (runId: string) => void;
+  onRestoreRun: (run: BenchRun, index: number) => void;
   onClearRuns: () => void;
   onPickStarter: (prompt: string) => void;
   onStop: () => void;
@@ -123,6 +125,7 @@ export function MultiBenchPanel(props: Props) {
     onRerunPrompt,
     onRunSuite,
     onDeleteRun,
+    onRestoreRun,
     onClearRuns,
     onPickStarter,
     onStop,
@@ -149,8 +152,36 @@ export function MultiBenchPanel(props: Props) {
   const [customSuiteText, setCustomSuiteText] = useState("");
   const [runFilter, setRunFilter] = useState("");
   const [importNotice, setImportNotice] = useState<string | null>(null);
+  const [leaderboardCopied, setLeaderboardCopied] = useState(false);
+  const [deletedUndo, setDeletedUndo] = useState<{ run: BenchRun; index: number } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const [diffOpenByKey, setDiffOpenByKey] = useState<Record<string, boolean>>({});
   const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleDeleteWithUndo = (runId: string) => {
+    const idx = runs.findIndex((r) => r.id === runId);
+    if (idx < 0) return;
+    const removed = runs[idx];
+    onDeleteRun(runId);
+    setDeletedUndo({ run: removed, index: idx });
+    if (undoTimerRef.current != null) window.clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = window.setTimeout(() => {
+      setDeletedUndo(null);
+      undoTimerRef.current = null;
+    }, 8000);
+  };
+
+  const handleCopyLeaderboard = async () => {
+    const md = buildBenchLeaderboardMarkdown(runs);
+    if (!md) return;
+    try {
+      await navigator.clipboard.writeText(md);
+      setLeaderboardCopied(true);
+      window.setTimeout(() => setLeaderboardCopied(false), 1800);
+    } catch {
+      /* ignore clipboard error */
+    }
+  };
   const customSuitePrompts = parseBenchSuitePrompts(customSuiteText);
 
   const handleImportFile = async (file: File | undefined) => {
@@ -869,16 +900,28 @@ export function MultiBenchPanel(props: Props) {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              className={styles.smallBtn}
-              disabled={running}
-              onClick={onExportAllCsv}
-              title="Export telemetry from all saved benchmark runs into one CSV file"
-            >
-              <Icon name="download" size={13} />
-              <span>Export All CSV</span>
-            </button>
+            <div className={styles.runHeaderActions}>
+              <button
+                type="button"
+                className={styles.smallBtn}
+                disabled={running}
+                onClick={() => void handleCopyLeaderboard()}
+                title="Copy ranked Cross-Run Model Leaderboard as Markdown table"
+              >
+                <Icon name={leaderboardCopied ? "check" : "copy"} size={13} />
+                <span>{leaderboardCopied ? "Copied MD" : "Copy Leaderboard"}</span>
+              </button>
+              <button
+                type="button"
+                className={styles.smallBtn}
+                disabled={running}
+                onClick={onExportAllCsv}
+                title="Export telemetry from all saved benchmark runs into one CSV file"
+              >
+                <Icon name="download" size={13} />
+                <span>Export All CSV</span>
+              </button>
+            </div>
           </div>
           <div className={styles.tableWrap}>
             <table className={styles.compTable} aria-label="Cross-run aggregated model metrics">
@@ -933,6 +976,37 @@ export function MultiBenchPanel(props: Props) {
             </table>
           </div>
         </section>
+      )}
+
+      {/* ── Non-Destructive Undo Banner for Deleted Run ── */}
+      {deletedUndo && (
+        <div className={styles.runsFilterBar} role="status" aria-live="polite">
+          <span className={styles.setupSub} style={{ flex: 1 }}>
+            Deleted benchmark run <strong>“{deletedUndo.run.prompt.slice(0, 64)}{deletedUndo.run.prompt.length > 64 ? "…" : ""}”</strong>.
+          </span>
+          <button
+            type="button"
+            className={`${styles.smallBtn} ${styles.smallBtnAccent}`}
+            onClick={() => {
+              if (undoTimerRef.current != null) window.clearTimeout(undoTimerRef.current);
+              onRestoreRun(deletedUndo.run, deletedUndo.index);
+              setDeletedUndo(null);
+            }}
+          >
+            <Icon name="retry" size={13} />
+            <span>Undo Delete</span>
+          </button>
+          <button
+            type="button"
+            className={styles.smallBtn}
+            onClick={() => {
+              if (undoTimerRef.current != null) window.clearTimeout(undoTimerRef.current);
+              setDeletedUndo(null);
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
       )}
 
       {/* ── Completed & Active Benchmark Runs (newest first) ── */}
@@ -1102,8 +1176,8 @@ export function MultiBenchPanel(props: Props) {
                   type="button"
                   className={styles.smallBtn}
                   disabled={running || judgeRunning}
-                  onClick={() => onDeleteRun(run.id)}
-                  title="Delete this benchmark run"
+                  onClick={() => handleDeleteWithUndo(run.id)}
+                  title="Delete this benchmark run (with Undo)"
                   aria-label="Delete this benchmark run"
                 >
                   <Icon name="trash" size={13} />
