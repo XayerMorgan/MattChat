@@ -13,6 +13,7 @@ import {
   type ProviderId,
   type SourceConfig,
 } from "@/lib/providers";
+import { computeTextDiff } from "@/lib/textDiff";
 import {
   BENCH_PRESETS_STORAGE_KEY,
   BUILTIN_BENCH_SUITES,
@@ -148,6 +149,7 @@ export function MultiBenchPanel(props: Props) {
   const [customSuiteText, setCustomSuiteText] = useState("");
   const [runFilter, setRunFilter] = useState("");
   const [importNotice, setImportNotice] = useState<string | null>(null);
+  const [diffOpenByKey, setDiffOpenByKey] = useState<Record<string, boolean>>({});
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const customSuitePrompts = parseBenchSuitePrompts(customSuiteText);
 
@@ -1000,6 +1002,25 @@ export function MultiBenchPanel(props: Props) {
           (r) => r.status === "done" && r.text.trim()
         ).length;
         const activeTab = activeTabByRun[run.id] ?? 0;
+        const judgeSummaryTop =
+          run.judge?.status === "done"
+            ? parseBenchJudgeSummary(run.judge.content)
+            : null;
+        const baselineSlot = (() => {
+          const doneSlots = run.results.filter((x) => x.status === "done" && x.text.trim());
+          if (doneSlots.length < 2) return null;
+          if (judgeSummaryTop?.topModel) {
+            const norm = (s: string) =>
+              (displayModelName(s) || s).toLowerCase().replace(/[^a-z0-9]+/g, "");
+            const targetNorm = norm(judgeSummaryTop.topModel);
+            const matched = doneSlots.find((x) => {
+              const xn = norm(x.model);
+              return xn === targetNorm || xn.includes(targetNorm) || targetNorm.includes(xn);
+            });
+            if (matched) return matched;
+          }
+          return doneSlots[0];
+        })();
 
         return (
           <article key={run.id} className={styles.runBlock}>
@@ -1396,8 +1417,73 @@ export function MultiBenchPanel(props: Props) {
                           {r.wordCount.toLocaleString()}w
                         </span>
                       )}
+                      {baselineSlot &&
+                        baselineSlot.slotId !== r.slotId &&
+                        r.status === "done" &&
+                        r.text.trim() && (() => {
+                          const diffKey = `${run.id}:${r.slotId}`;
+                          const diffOpen = Boolean(diffOpenByKey[diffKey]);
+                          const baseName = displayModelName(baselineSlot.model) || `#${baselineSlot.order}`;
+                          return (
+                            <button
+                              type="button"
+                              className={`${styles.smallBtn} ${diffOpen ? styles.smallBtnAccent : ""}`}
+                              onClick={() =>
+                                setDiffOpenByKey((prev) => ({
+                                  ...prev,
+                                  [diffKey]: !prev[diffKey],
+                                }))
+                              }
+                              title={`Compare line-by-line diff against ${baseName}`}
+                            >
+                              {diffOpen ? "Hide Diff" : `Diff vs ${baseName}`}
+                            </button>
+                          );
+                        })()}
                     </div>
                   </div>
+
+                  {baselineSlot &&
+                    baselineSlot.slotId !== r.slotId &&
+                    Boolean(diffOpenByKey[`${run.id}:${r.slotId}`]) &&
+                    r.status === "done" &&
+                    r.text.trim() && (() => {
+                      const diff = computeTextDiff(baselineSlot.text, r.text);
+                      const baseName = displayModelName(baselineSlot.model) || `#${baselineSlot.order}`;
+                      return (
+                        <div className={styles.diffBox} aria-label={`Diff against ${baseName}`}>
+                          <div className={styles.diffHeader}>
+                            <span>
+                              Line Diff vs <strong>{baseName}</strong>
+                            </span>
+                            <span className={styles.diffStats}>
+                              <span>{diff.similarityPct}% match</span>
+                              <span className={styles.diffStatAdd}>+{diff.addedCount}</span>
+                              <span className={styles.diffStatRem}>-{diff.removedCount}</span>
+                            </span>
+                          </div>
+                          <div className={styles.diffLines}>
+                            {diff.lines.slice(0, 180).map((dl, idx) => (
+                              <div
+                                key={idx}
+                                className={`${styles.diffLine} ${
+                                  dl.kind === "added"
+                                    ? styles.diffLineAdd
+                                    : dl.kind === "removed"
+                                      ? styles.diffLineRem
+                                      : ""
+                                }`}
+                              >
+                                <span className={styles.diffGutter}>
+                                  {dl.kind === "added" ? "+" : dl.kind === "removed" ? "-" : " "}
+                                </span>
+                                <span>{dl.text || " "}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                   {r.status === "queued" ? (
                     <div className={styles.queuedNote}>

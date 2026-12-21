@@ -48,6 +48,7 @@ import {
   resolveMaxTokens,
 } from "../src/lib/speed";
 import { ThinkingSplitter } from "../src/lib/thinking";
+import { computeTextDiff } from "../src/lib/textDiff";
 import { durationBetween, formatDurationMs } from "../src/lib/time";
 import {
   estimateTokens,
@@ -641,5 +642,36 @@ describe("speed token budgets, clinical time & token telemetry", () => {
     assert.equal(formatTokPerSec(0), "—");
     assert.equal(formatTokPerSec(84.2), "84 tok/s");
     assert.equal(tokensPerSecond(100, 2000), 50);
+  });
+});
+
+describe("textDiff response comparison engine", () => {
+  it("computes exact LCS line diff and similarity % across empty, identical, and diverged outputs", () => {
+    const empty = computeTextDiff("", "");
+    assert.equal(empty.similarityPct, 100);
+    assert.equal(empty.lines.length, 0);
+
+    const same = computeTextDiff("line 1\nline 2", "line 1\nline 2");
+    assert.equal(same.similarityPct, 100);
+    assert.equal(same.addedCount, 0);
+    assert.equal(same.removedCount, 0);
+
+    const diff = computeTextDiff("alpha\nbeta\ngamma", "alpha\nbeta2\ngamma\ndelta");
+    assert.equal(diff.sameCount, 2);
+    assert.equal(diff.removedCount, 1);
+    assert.equal(diff.addedCount, 2);
+    assert.equal(diff.similarityPct, 40);
+  });
+
+  it("handles huge 5,000-line payloads via O(N) fallback without stalling", () => {
+    const a = Array.from({ length: 5000 }, (_, i) => `row-${i}`).join("\n");
+    const b = Array.from({ length: 5000 }, (_, i) => (i % 10 === 0 ? `changed-${i}` : `row-${i}`)).join("\n");
+    const t0 = performance.now();
+    const res = computeTextDiff(a, b);
+    const ms = performance.now() - t0;
+    assert.equal(res.sameCount, 4500);
+    assert.equal(res.addedCount, 500);
+    assert.equal(res.removedCount, 500);
+    assert.ok(ms < 250, `Expected <250ms, got ${ms}ms`);
   });
 });
