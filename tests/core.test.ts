@@ -72,7 +72,11 @@ import {
   formatTokenCount,
   tokensPerSecond,
 } from "../src/lib/tokens";
-import { computeSpeedBasis, parseRefereeWinner } from "../src/lib/debate";
+import {
+  buildDebateTurnSystemPrompt,
+  computeSpeedBasis,
+  parseRefereeWinner,
+} from "../src/lib/debate";
 
 function makeResult(overrides: Partial<BenchSlotResult> = {}): BenchSlotResult {
   return {
@@ -724,9 +728,11 @@ describe("personalities & attachments pure helpers", () => {
   it("resolves none, custom, random_each, and fixed personalities cleanly", () => {
     assert.ok(PERSONALITIES.length >= 10);
     assert.equal(resolvePersonalitySystem("none").system, "");
-    const custom = resolvePersonalitySystem("custom", "Speak like a pirate");
+    const custom = resolvePersonalitySystem("custom", "Donald Trump");
     assert.equal(custom.id, "custom");
-    assert.equal(custom.system, "Speak like a pirate");
+    assert.equal(custom.name, "Donald Trump");
+    assert.match(custom.system, /Fully embody "Donald Trump"/);
+    assert.match(custom.system, /Never break character/);
 
     const rand = resolvePersonalitySystem("random_each");
     assert.ok(rand.system.length > 10);
@@ -870,5 +876,54 @@ describe("streamClient truncation detector & clientId headers", () => {
     const headers = mattchatHeaders({ "Content-Type": "application/json" });
     assert.equal(headers["X-MattChat-Client-Id"], "ssr");
     assert.equal(headers["Content-Type"], "application/json");
+  });
+});
+
+describe("debate custom personas, inviolable stances & 10-round pacing", () => {
+  it("enforces anti-consensus inviolable conviction and round progression across 10 rounds", () => {
+    const r1 = buildDebateTurnSystemPrompt({
+      speaker: "a",
+      selfPersonaName: "Donald Trump",
+      opponentPersonaName: "Kamala Harris",
+      baseSystem: 'ROLE & IDENTITY: Fully embody "Donald Trump".',
+      topic: "Capitalism vs. Communism",
+      selfStance: "Uncompromising free-market capitalist — private enterprise is non-negotiable",
+      opponentStance: "Committed socialist — collective ownership first",
+      conviction: "inviolable",
+      roundNumber: 1,
+      totalRounds: 10,
+    });
+    assert.match(r1, /Donald Trump \(Side A\)/);
+    assert.match(r1, /against Kamala Harris \(Side B\)/);
+    assert.match(r1, /INVIOLABLE — NO CONSENSUS/);
+    assert.match(r1, /NEVER fold into polite consensus/);
+    assert.match(r1, /Round 1 of 10/);
+    assert.match(r1, /OPENING ROUND/);
+
+    const r5 = buildDebateTurnSystemPrompt({
+      speaker: "b",
+      selfPersonaName: "Kamala Harris",
+      opponentPersonaName: "Donald Trump",
+      baseSystem: "",
+      topic: "Capitalism vs. Communism",
+      selfStance: "Uncompromising socialist",
+      conviction: "inviolable",
+      roundNumber: 5,
+      totalRounds: 10,
+    });
+    assert.match(r5, /MID-DEBATE ESCALATION \(Round 5\/10\)/);
+    assert.match(r5, /FRESH angle/);
+
+    const r10 = buildDebateTurnSystemPrompt({
+      speaker: "a",
+      selfPersonaName: "Donald Trump",
+      opponentPersonaName: "Kamala Harris",
+      baseSystem: "",
+      topic: "Capitalism vs. Communism",
+      conviction: "inviolable",
+      roundNumber: 10,
+      totalRounds: 10,
+    });
+    assert.match(r10, /FINAL CLOSING ROUND/);
   });
 });

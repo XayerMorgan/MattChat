@@ -219,12 +219,19 @@ export function resolvePersonalitySystem(
   if (personalityId === "custom") {
     const text = (customText || "").trim();
     const shortLabel = text
-      ? `Custom (${text.slice(0, 20)}${text.length > 20 ? "…" : ""})`
+      ? `${text.slice(0, 36)}${text.length > 36 ? "…" : ""}`
       : "Custom";
+    const embodiedSystem = text
+      ? [
+          `ROLE & IDENTITY: Fully embody "${text}".`,
+          "Speak strictly in first person using their authentic voice, rhetorical cadence, vocabulary, priorities, and worldview.",
+          "Never break character, never refer to yourself as an AI language model, and never water this persona down into generic neutral assistant prose.",
+        ].join(" ")
+      : "";
     return {
       id: "custom",
       name: shortLabel,
-      system: text,
+      system: embodiedSystem,
     };
   }
   const p = getPersonality(personalityId);

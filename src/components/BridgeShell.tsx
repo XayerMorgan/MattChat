@@ -20,6 +20,10 @@ import {
   type SourceConfig,
 } from "@/lib/providers";
 import { PERSONALITIES, randomPersonality } from "@/lib/personalities";
+import {
+  DEBATE_CONVICTION_OPTIONS,
+  type DebateConviction,
+} from "@/lib/debate";
 import { formatTokenCount } from "@/lib/tokens";
 import type { TimingStamp } from "@/lib/time";
 import type { QueryMetric } from "@/lib/sessionMetrics";
@@ -96,6 +100,7 @@ export type BridgeMessage =
       turn: number;
       totalTurns: number;
       speaker: "a" | "b";
+      personaName?: string;
       content: string;
       thinking?: string;
       thinkingActive?: boolean;
@@ -144,6 +149,12 @@ type Props = {
   setCustomPersonalityA: (v: string) => void;
   customPersonalityB: string;
   setCustomPersonalityB: (v: string) => void;
+  debateStanceA: string;
+  setDebateStanceA: (v: string) => void;
+  debateStanceB: string;
+  setDebateStanceB: (v: string) => void;
+  debateConviction: DebateConviction;
+  setDebateConviction: (v: DebateConviction) => void;
   autopilotRounds: number;
   setAutopilotRounds: (v: number) => void;
   refereeRunning: boolean;
@@ -229,6 +240,12 @@ export function BridgeShell(props: Props) {
     setCustomPersonalityA,
     customPersonalityB,
     setCustomPersonalityB,
+    debateStanceA,
+    setDebateStanceA,
+    debateStanceB,
+    setDebateStanceB,
+    debateConviction,
+    setDebateConviction,
     autopilotRounds,
     setAutopilotRounds,
     refereeRunning,
@@ -1096,6 +1113,47 @@ export function BridgeShell(props: Props) {
             </div>
 
             <div className={styles.debateGroup}>
+              <span className={styles.debateLabel}>Stances</span>
+              <input
+                type="text"
+                aria-label="Debater A inviolable stance"
+                className={styles.debateSelect}
+                placeholder="A inviolable stance / red lines…"
+                value={debateStanceA}
+                disabled={autopilotRunning}
+                onChange={(e) => setDebateStanceA(e.target.value)}
+              />
+              <input
+                type="text"
+                aria-label="Debater B inviolable stance"
+                className={styles.debateSelect}
+                placeholder="B inviolable stance / red lines…"
+                value={debateStanceB}
+                disabled={autopilotRunning}
+                onChange={(e) => setDebateStanceB(e.target.value)}
+              />
+            </div>
+
+            <div className={styles.debateGroup}>
+              <span className={styles.debateLabel}>Conviction</span>
+              <select
+                aria-label="Debate conviction intensity"
+                className={styles.debateSelect}
+                value={debateConviction}
+                disabled={autopilotRunning}
+                onChange={(e) =>
+                  setDebateConviction(e.target.value as DebateConviction)
+                }
+              >
+                {DEBATE_CONVICTION_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={styles.debateGroup}>
               <span className={styles.debateLabel}>Rounds</span>
               <select
                 aria-label="Debate rounds"
@@ -1107,7 +1165,7 @@ export function BridgeShell(props: Props) {
                 <option value="0">∞ Until Stopped</option>
                 {[1, 2, 3, 4, 5, 6, 8, 10].map((r) => (
                   <option key={r} value={String(r)}>
-                    {r} round{r === 1 ? "" : "s"}
+                    {r} round{r === 1 ? "" : "s"} ({r * 2} turns)
                   </option>
                 ))}
               </select>
@@ -1452,7 +1510,21 @@ export function BridgeShell(props: Props) {
 
                   const renderTurnCard = (
                     turnMsg: Extract<BridgeMessage, { kind: "autopilot" }>
-                  ) => (
+                  ) => {
+                    const roundNum = Math.ceil(turnMsg.turn / 2);
+                    const totalR = turnMsg.totalTurns
+                      ? Math.ceil(turnMsg.totalTurns / 2)
+                      : 0;
+                    const who =
+                      turnMsg.personaName &&
+                      turnMsg.personaName !== "None"
+                        ? turnMsg.personaName
+                        : `Session ${turnMsg.speaker.toUpperCase()}`;
+                    const modelShort = displayModelName(
+                      turnMsg.model ||
+                        (turnMsg.speaker === "a" ? modelNameA : modelNameB)
+                    );
+                    return (
                     <section
                       key={turnMsg.id}
                       className={
@@ -1461,18 +1533,14 @@ export function BridgeShell(props: Props) {
                     >
                       <div className={styles.screenHead}>
                         <span>
-                          Turn {turnMsg.turn} · Session{" "}
-                          {turnMsg.speaker.toUpperCase()} ·{" "}
-                          {displayModelName(
-                            turnMsg.model ||
-                              (turnMsg.speaker === "a" ? modelNameA : modelNameB)
-                          )}
+                          Round {roundNum}
+                          {totalR ? `/${totalR}` : ""} · {who} ({modelShort})
                         </span>
                         <span>{fmtMs(turnMsg.timing?.durationMs)}</span>
                       </div>
                       {turnMsg.error ? (
                         <ErrorCard
-                          model={displayModelName(turnMsg.model)}
+                          model={modelShort}
                           error={turnMsg.error}
                           durationMs={turnMsg.timing?.durationMs}
                           disabled={busy}
@@ -1480,7 +1548,7 @@ export function BridgeShell(props: Props) {
                       ) : (
                         <CopyBox
                           text={turnMsg.content || ""}
-                          label={`Turn ${turnMsg.turn}`}
+                          label={`Round ${roundNum} · ${who}`}
                           markdown
                           frameless
                           streaming={Boolean(turnMsg.loading)}
@@ -1494,7 +1562,8 @@ export function BridgeShell(props: Props) {
                         />
                       )}
                     </section>
-                  );
+                    );
+                  };
 
                   return (
                     <div
@@ -1509,8 +1578,8 @@ export function BridgeShell(props: Props) {
                         <TimingCompare
                           a={m.timing}
                           b={pairedB.timing}
-                          aLabel={`Turn ${m.turn} · A (${displayModelName(m.model || modelNameA)})`}
-                          bLabel={`Turn ${pairedB.turn} · B (${displayModelName(pairedB.model || modelNameB)})`}
+                          aLabel={`R${Math.ceil(m.turn / 2)} · ${m.personaName && m.personaName !== "None" ? m.personaName : "A"} (${displayModelName(m.model || modelNameA)})`}
+                          bLabel={`R${Math.ceil(pairedB.turn / 2)} · ${pairedB.personaName && pairedB.personaName !== "None" ? pairedB.personaName : "B"} (${displayModelName(pairedB.model || modelNameB)})`}
                         />
                       )}
                     </div>

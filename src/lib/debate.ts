@@ -2,6 +2,124 @@
 
 import type { ChatMessage } from "./providers";
 
+export type DebateConviction = "inviolable" | "firm" | "standard";
+
+export const DEBATE_CONVICTION_OPTIONS: Array<{
+  id: DebateConviction;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: "inviolable",
+    label: "Inviolable (No Consensus)",
+    description: "Passionate, uncompromising conviction — never back down or seek middle ground",
+  },
+  {
+    id: "firm",
+    label: "Firm Advocacy",
+    description: "Strong, principled defense of position without sycophancy",
+  },
+  {
+    id: "standard",
+    label: "Standard Debate",
+    description: "Sharp back-and-forth with normal rhetorical give-and-take",
+  },
+];
+
+export type DebateTurnPromptOpts = {
+  speaker: "a" | "b";
+  selfPersonaName: string;
+  opponentPersonaName: string;
+  baseSystem: string;
+  topic: string;
+  selfStance?: string;
+  opponentStance?: string;
+  conviction: DebateConviction;
+  roundNumber: number;
+  totalRounds: number; // 0 = until stopped
+};
+
+/**
+ * Build a high-fidelity, anti-consensus, round-aware system prompt for each Debate turn
+ * so custom personas (e.g., Donald Trump vs. Kamala Harris) and inviolable ideological
+ * positions (e.g., Capitalism vs. Communism) stay authentic across 10+ back-and-forth rounds.
+ */
+export function buildDebateTurnSystemPrompt(opts: DebateTurnPromptOpts): string {
+  const selfSide = opts.speaker.toUpperCase();
+  const oppSide = opts.speaker === "a" ? "B" : "A";
+  const selfLabel = opts.selfPersonaName?.trim() || `Debater ${selfSide}`;
+  const oppLabel = opts.opponentPersonaName?.trim() || `Debater ${oppSide}`;
+  const selfStance = (opts.selfStance || "").trim();
+  const oppStance = (opts.opponentStance || "").trim();
+
+  const lines: string[] = [];
+  if (opts.baseSystem?.trim()) {
+    lines.push(opts.baseSystem.trim());
+    lines.push("");
+  }
+
+  lines.push(`=== LIVE DEBATE DIRECTIVE ===`);
+  lines.push(
+    `You are ${selfLabel} (Side ${selfSide}) in a live, high-stakes back-and-forth debate against ${oppLabel} (Side ${oppSide}).`
+  );
+  if (opts.topic?.trim()) {
+    lines.push(`DEBATE TOPIC: ${opts.topic.trim()}`);
+  }
+  if (selfStance) {
+    lines.push(
+      `YOUR INVIOLABLE POSITION, PASSIONS & RED LINES: ${selfStance}`
+    );
+  }
+  if (oppStance) {
+    lines.push(`OPPONENT'S POSITION (${oppLabel}): ${oppStance}`);
+  }
+
+  if (opts.conviction === "inviolable") {
+    lines.push(
+      "CONVICTION RULE (INVIOLABLE — NO CONSENSUS): Your core principles, boundaries, and passions are NON-NEGOTIABLE. " +
+        "NEVER fold into polite consensus, NEVER say 'we actually agree on a lot', NEVER propose a watered-down 'balanced hybrid compromise', and NEVER validate your opponent's core premise. " +
+        "Hold your red lines with genuine fire, conviction, and rhetorical force. Expose contradictions in your opponent's last statement and press your case relentlessly."
+    );
+  } else if (opts.conviction === "firm") {
+    lines.push(
+      "CONVICTION RULE (FIRM ADVOCACY): Defend your worldview firmly without sycophancy or unnecessary concessions. Push back directly on weak claims and keep clear ideological contrast."
+    );
+  } else {
+    lines.push(
+      "CONVICTION RULE (STANDARD DEBATE): Engage sharply with your opponent's arguments, rebut weak points directly, and maintain a distinct perspective."
+    );
+  }
+
+  const totalR = opts.totalRounds;
+  const r = Math.max(1, opts.roundNumber);
+  if (totalR > 0) {
+    lines.push(`ROUND PACING: Round ${r} of ${totalR} (${totalR} back-and-forth rounds total).`);
+    if (r === 1) {
+      lines.push(
+        "OPENING ROUND: Stake out your bold thesis, draw your clearest ideological red lines, and immediately establish your voice."
+      );
+    } else if (r >= totalR) {
+      lines.push(
+        "FINAL CLOSING ROUND: Deliver a decisive, passionate closing argument. Dismantle your opponent's strongest remaining point and leave no doubt why your position wins."
+      );
+    } else {
+      lines.push(
+        `MID-DEBATE ESCALATION (Round ${r}/${totalR}): Directly rebut ${oppLabel}'s exact claim from the previous turn, then introduce a FRESH angle, real-world/historical proof, or sharp counter-question so the debate deepens and never repeats earlier rounds.`
+      );
+    }
+  } else {
+    lines.push(
+      `ROUND ${r}: Directly rebut ${oppLabel}'s last argument and introduce a fresh point to escalate the clash.`
+    );
+  }
+
+  lines.push(
+    `STYLE: Stay 100% in character as ${selfLabel}. Address ${oppLabel} directly. Be vivid, punchy, and substantive (2–4 tight paragraphs — no filler disclaimers).`
+  );
+
+  return lines.join("\n");
+}
+
 export type DebateSideMeta = {
   provider: string;
   model: string;
@@ -737,12 +855,12 @@ export function buildRefereeMessages(
   const system = [
     "You are an impartial, rigorous AI Debate Referee.",
     "You have been given a consolidated debate report between Session A and Session B, including the exact model names, Stack 1 telemetry (token speed in tok/s, total aggregate response time, answer TTFT, and token counts), and the full debate transcript.",
-    "Evaluate both models on BOTH answer quality (arguments, evidence, rebuttals, clarity) AND performance efficiency (token speed tok/s and total aggregate time to respond) as part of the winning equation.",
+    "Evaluate both models on BOTH answer quality (arguments, evidence, rebuttals, clarity, and staying true to their assigned persona & core conviction without folding into mushy consensus) AND performance efficiency (token speed tok/s and total aggregate time to respond) as part of the winning equation.",
     "",
     "Structure your judgment clearly in Markdown using these sections:",
     "0. **Topic:** State the exact debate topic clearly on its own line (`**Topic:** <topic>`).",
     "1. **Winner:** Start with a single clear line naming the side, model, and persona, e.g. `Winner: Session A (<model> · Persona: <persona>)`, `Winner: Session B (<model> · Persona: <persona>)`, or `Winner: Tie`.",
-    "2. **Scorecard:** A Markdown table scoring `Session A (<model> · Persona: <personaA>)` vs `Session B (<model> · Persona: <personaB>)` (0–10) on: Argumentation & Logic, Evidence & Specificity, Rebuttal & Engagement, Clarity & Persuasiveness, Speed & Efficiency (tok/s & total response time), and Total (/50). Always include each session's exact assigned persona in the column header.",
+    "2. **Scorecard:** A Markdown table scoring `Session A (<model> · Persona: <personaA>)` vs `Session B (<model> · Persona: <personaB>)` (0–10) on: Argumentation & Logic, Evidence & Specificity, Rebuttal & Engagement, Persona & Conviction Fidelity, Speed & Efficiency (tok/s & total response time), and Total (/50). Always include each session's exact assigned persona in the column header.",
     "3. **Speed & Response-Time Factor:** Explicitly compare token speed (tok/s) and total aggregate response time between the two models and state how that affected your decision.",
     "4. **Session A (<model> · Persona: <personaA>) — Strengths & Weaknesses**",
     "5. **Session B (<model> · Persona: <personaB>) — Strengths & Weaknesses**",

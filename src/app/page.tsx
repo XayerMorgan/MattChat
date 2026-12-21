@@ -46,12 +46,15 @@ import {
   type TranscriptMessage,
 } from "@/lib/sessionMetrics";
 import {
+  DEBATE_CONVICTION_OPTIONS,
   aggregateDebateMarkdown,
   buildAbRefereeMessages,
   buildConsolidatedAbReportMarkdown,
+  buildDebateTurnSystemPrompt,
   buildRefereeMessages,
   computeSpeedBasis,
   parseRefereeWinner,
+  type DebateConviction,
   type SideTokenStats,
 } from "@/lib/debate";
 import { ThinkingBlock } from "@/components/ThinkingBlock";
@@ -153,6 +156,7 @@ type UiMessage =
       turn: number;
       totalTurns: number;
       speaker: "a" | "b";
+      personaName?: string;
       content: string;
       thinking?: string;
       thinkingActive?: boolean;
@@ -344,6 +348,10 @@ export default function Home() {
   const [personalityB, setPersonalityB] = useState<PersonalityId>("helpful");
   const [customPersonalityA, setCustomPersonalityA] = useState("");
   const [customPersonalityB, setCustomPersonalityB] = useState("");
+  const [debateStanceA, setDebateStanceA] = useState("");
+  const [debateStanceB, setDebateStanceB] = useState("");
+  const [debateConviction, setDebateConviction] =
+    useState<DebateConviction>("inviolable");
   const [runtimeA, setRuntimeA] = useState<SourceRuntime>(emptyRuntime);
   const [runtimeB, setRuntimeB] = useState<SourceRuntime>(emptyRuntime);
   const [catalogCache, setCatalogCache] = useState<Record<string, ModelRow[]>>({});
@@ -668,6 +676,15 @@ export default function Home() {
         if (parsed.personalityB) setPersonalityB(parsed.personalityB);
         if (typeof parsed.customPersonalityA === "string") setCustomPersonalityA(parsed.customPersonalityA);
         if (typeof parsed.customPersonalityB === "string") setCustomPersonalityB(parsed.customPersonalityB);
+        if (typeof parsed.debateStanceA === "string") setDebateStanceA(parsed.debateStanceA);
+        if (typeof parsed.debateStanceB === "string") setDebateStanceB(parsed.debateStanceB);
+        if (
+          parsed.debateConviction === "inviolable" ||
+          parsed.debateConviction === "firm" ||
+          parsed.debateConviction === "standard"
+        ) {
+          setDebateConviction(parsed.debateConviction);
+        }
         if (typeof parsed.fastMode === "boolean") setFastMode(parsed.fastMode);
         if (typeof parsed.clientName === "string" && parsed.clientName.trim()) {
           const rawName = parsed.clientName.trim().slice(0, 48);
@@ -771,6 +788,9 @@ export default function Home() {
         personalityB,
         customPersonalityA,
         customPersonalityB,
+        debateStanceA,
+        debateStanceB,
+        debateConviction,
         fastMode,
         clientName,
         chatName,
@@ -787,6 +807,9 @@ export default function Home() {
     personalityB,
     customPersonalityA,
     customPersonalityB,
+    debateStanceA,
+    debateStanceB,
+    debateConviction,
     fastMode,
     clientName,
     chatName,
@@ -2471,14 +2494,25 @@ export default function Home() {
         if (autopilotAbortRef.current) break;
 
         const turnNum = baseTurnOffset + i + 1;
+        const roundNum = Math.ceil(turnNum / 2);
+        const totalRoundsCount = totalTurns > 0 ? Math.ceil(totalTurns / 2) : 0;
         const speaker = currentSpeaker;
         const source = speaker === "a" ? activeA : activeB;
         const composed = speaker === "a" ? composedA : composedB;
-        const speakerLabel = `${sourceLabel(source.provider, source.model)} · ${composed.personalityName}`;
+        const oppComposed = speaker === "a" ? composedB : composedA;
+        const selfPersonaLabel =
+          composed.personalityName && composed.personalityName !== "None"
+            ? composed.personalityName
+            : `Session ${speaker.toUpperCase()}`;
+        const oppPersonaLabel =
+          oppComposed.personalityName && oppComposed.personalityName !== "None"
+            ? oppComposed.personalityName
+            : `Session ${speaker === "a" ? "B" : "A"}`;
+        const speakerLabel = `${selfPersonaLabel} · ${sourceLabel(source.provider, source.model)}`;
 
         setAutopilotProgress({ turn: turnNum, total: totalTurns, speaker });
         setStatus(
-          `Debate Turn ${turnNum}${totalTurns ? `/${totalTurns}` : ""} · Session ${speaker.toUpperCase()} (${shortModel(source.model)}) responding…`
+          `Debate Round ${roundNum}${totalRoundsCount ? `/${totalRoundsCount}` : ""} · ${selfPersonaLabel} (${shortModel(source.model)}) responding…`
         );
 
         const controller = new AbortController();
@@ -2504,6 +2538,7 @@ export default function Home() {
             turn: turnNum,
             totalTurns,
             speaker,
+            personaName: composed.personalityName,
             content: "",
             thinking: "",
             thinkingActive: false,
@@ -2515,12 +2550,29 @@ export default function Home() {
         ]);
 
         const peerHistory = speaker === "a" ? historyA : historyB;
+        const debateWindow = Math.max(maxTurns * 2, 12);
+        const recentHistory =
+          peerHistory.length > debateWindow
+            ? [peerHistory[0], ...peerHistory.slice(-(debateWindow - 1))]
+            : peerHistory;
+        const debateSystem = buildDebateTurnSystemPrompt({
+          speaker,
+          selfPersonaName: selfPersonaLabel,
+          opponentPersonaName: oppPersonaLabel,
+          baseSystem: composed.system,
+          topic: existingSeed || seedPrompt,
+          selfStance: speaker === "a" ? debateStanceA : debateStanceB,
+          opponentStance: speaker === "a" ? debateStanceB : debateStanceA,
+          conviction: debateConviction,
+          roundNumber: roundNum,
+          totalRounds: totalRoundsCount,
+        });
         const apiMessages: ChatMessage[] = [
           {
             role: "system",
-            content: `${composed.system}\n\nYou are Session ${speaker.toUpperCase()} in a direct back-and-forth dialogue with Session ${speaker === "a" ? "B" : "A"}. Respond directly to what they said and advance the conversation.`,
+            content: debateSystem,
           },
-          ...peerHistory.slice(-(maxTurns * 2)),
+          ...recentHistory,
         ];
 
         let finalReply = "";
@@ -2622,7 +2674,7 @@ export default function Home() {
                     thinkingActive: false,
                     error: hadError || undefined,
                     loading: false,
-                    label: result.meta?.label || speakerLabel,
+                    label: speakerLabel,
                     model: result.meta?.model || source.model,
                     tokens: {
                       outTokens: turnOutTok,
@@ -5228,6 +5280,12 @@ export default function Home() {
           setCustomPersonalityA={setCustomPersonalityA}
           customPersonalityB={customPersonalityB}
           setCustomPersonalityB={setCustomPersonalityB}
+          debateStanceA={debateStanceA}
+          setDebateStanceA={setDebateStanceA}
+          debateStanceB={debateStanceB}
+          setDebateStanceB={setDebateStanceB}
+          debateConviction={debateConviction}
+          setDebateConviction={setDebateConviction}
           autopilotRounds={autopilotRounds}
           setAutopilotRounds={setAutopilotRounds}
           refereeRunning={refereeRunning}
@@ -5878,6 +5936,44 @@ export default function Home() {
                   />
                 </label>
               )}
+              <label className={styles.autopilotField}>
+                <span>Conviction</span>
+                <select
+                  value={debateConviction}
+                  disabled={autopilotRunning}
+                  onChange={(e) =>
+                    setDebateConviction(e.target.value as DebateConviction)
+                  }
+                >
+                  {DEBATE_CONVICTION_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={styles.autopilotField}>
+                <span>A Stance</span>
+                <input
+                  type="text"
+                  className={styles.refereeInput}
+                  placeholder="Inviolable A position / red lines…"
+                  value={debateStanceA}
+                  disabled={autopilotRunning}
+                  onChange={(e) => setDebateStanceA(e.target.value)}
+                />
+              </label>
+              <label className={styles.autopilotField}>
+                <span>B Stance</span>
+                <input
+                  type="text"
+                  className={styles.refereeInput}
+                  placeholder="Inviolable B position / red lines…"
+                  value={debateStanceB}
+                  disabled={autopilotRunning}
+                  onChange={(e) => setDebateStanceB(e.target.value)}
+                />
+              </label>
               <label className={styles.autopilotField}>
                 <span>Pace</span>
                 <select
